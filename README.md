@@ -22,9 +22,12 @@ It's built for dark, heavy, rhythmic music: game and film scores, industrial, me
   new sound from those patches. Locked parts stay put.
 - Your favourites and saved patches are shared between Synsmith on its own and inside Tracksmith
 
-Where it's going (see [docs/DESIGN.md](docs/DESIGN.md)): a VAST-style Motion effect (rhythmic convolution,
-multiple delays and reverbs, step gates), granular and spectral engines, and a much bigger library of designed
-sources and presets.
+- **Motion**, a VAST-style rhythm machine: a 16-step gate with pump, a moving filter, two synced echoes, and a
+  convolution space with 22 impulse responses (rooms, tempo-locked rhythmic IRs, metal / rust / grain textures),
+  in any of eight orders
+
+Where it's going (see [docs/DESIGN.md](docs/DESIGN.md)): granular and spectral engines, and a much bigger library
+of designed sources and presets.
 
 ## Building
 

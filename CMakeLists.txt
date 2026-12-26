@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Synsmith VERSION 1.1.0 LANGUAGES C CXX)
+project(Synsmith VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,13 +32,13 @@ else()
     FetchContent_MakeAvailable(juce)
 endif()
 
-set(RIGSMITH_VERSION "0.31.0")
+set(RIGSMITH_VERSION "0.32.0")
 if(SYNSMITH_RIGSMITH_DIR)
     set(RIGSMITH_DIR ${SYNSMITH_RIGSMITH_DIR})
 else()
     FetchContent_Declare(rigsmith
         GIT_REPOSITORY https://github.com/brown111723/rigsmith.git
-        GIT_TAG 9b58195fe4e6ea59b1fac163088b7b81522c28c0
+        GIT_TAG 852ed4810749a0664b0606f857a4c03f79082dff
         SOURCE_SUBDIR _sources_only_)
     FetchContent_MakeAvailable(rigsmith)
     set(RIGSMITH_DIR ${rigsmith_SOURCE_DIR})
