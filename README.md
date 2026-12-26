@@ -14,9 +14,12 @@ It's built for dark, heavy, rhythmic music: game and film scores, industrial, me
 - **EFFECTS page**: every effect in a list on the left. Drag one between effects to add it, or onto an effect to
   replace it. Each layer has its own chain, then a master chain. Drag titles to reorder or move effects between
   chains; right-click for replace, bypass, dice, lock, duplicate, move, remove.
-- **329 patches in 13 categories** (Industrial & Mechanical, Cinematic & Hybrid, Metal & Heavy Rock, Dark &
+- **458 patches in 13 categories** (Industrial & Mechanical, Cinematic & Hybrid, Metal & Heavy Rock, Dark &
   Atmospheric, Bass, Leads, Pads, Keys, Plucks & Sequences, Guitars & Organic, Sound Effects, Strings, Choirs /
   Brass / Winds), 27 of them multi-engine, each with a description and tags
+- **200 designed sources made in code** beside the recorded banks: 100 wavetables (Dark, Metal, Vocal,
+  Aggressive, Digital) and 100 sounds (Metals, Clangs, Impacts, Foley, Drones, Risers & FX, Industrial, Dark
+  Instruments), with 129 patches built on them
 - A **browser** by category, name, tags (instrument, character, mood, role, intensity, sound design), oscillator
   configuration and favourites, and **dice that follow it**: filter to Metal + Distorted and every roll breeds a
   new sound from those patches. Locked parts stay put.
