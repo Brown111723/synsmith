@@ -1,6 +1,8 @@
 #include "SynsmithDice.h"
 #include "UI/EffectPanel.h"
 #include "Engine/Synth.h"
+#include "SynsmithLayers.h"
+#include "Engine/Engines.h"
 
 namespace ts
 {
@@ -33,8 +35,14 @@ int paramIndex (const rig::Block& b, const char* pid)
 
 namespace syndice
 {
-rig::Block* source (rig::Engine& e)
+rig::Block* source (rig::Engine& e, int layer)
 {
+    // the layer's own source (a patch of layers), else the first that plays notes
+    if (layer >= 0)
+    {
+        const auto v = layers::read (e);
+        if (! v.layers.empty()) return v.layers[(size_t) juce::jlimit (0, (int) v.layers.size() - 1, layer)].source;
+    }
     rig::Block* syn = nullptr, *smp = nullptr;
     visitBlocks (e.getRoot(), [&] (rig::Node& n)
     {
@@ -154,7 +162,7 @@ void takeFrom (SynsmithProcessor& proc, int patch, const juce::String& key, juce
         eng.notifyGraphChanged();
         return;
     }
-    auto* sy = dynamic_cast<rig::SynthBlock*> (source (eng));
+    auto* sy = dynamic_cast<rig::SynthBlock*> (source (eng, proc.selectedLayer));
     if (sy == nullptr || from == nullptr) return;
     auto params = partParams (*sy, key);
     if (key == "oscA" || key == "oscB")
@@ -182,7 +190,7 @@ void rollPanel (SynsmithProcessor& proc, const juce::String& key, juce::Random& 
     if (isLocked (key)) return;
     // following the browser: the part comes from a patch it lets through, nudged
     if (const auto from = pool (proc); ! from.empty() && (partKeys().contains (key) || key == "fxchain")
-                                       && dynamic_cast<rig::SynthBlock*> (source (proc.engine)) != nullptr)
+                                       && dynamic_cast<rig::SynthBlock*> (source (proc.engine, proc.selectedLayer)) != nullptr)
     {
         proc.engine.checkpoint();
         takeFrom (proc, from[(size_t) rng.nextInt ((int) from.size())], key, rng, 0.08f);
@@ -190,14 +198,31 @@ void rollPanel (SynsmithProcessor& proc, const juce::String& key, juce::Random& 
         return;
     }
     auto& eng = proc.engine;
-    auto* src = source (eng);
-    auto effects = [&eng] { return syndice::effects (eng); };
+    auto* src = source (eng, proc.selectedLayer);
+    // a layer's chain ("fxchain:2"), or the master chain ("fxchain")
+    rig::Chain* target = &eng.getRoot();
+    int layerChain = -1;
+    if (key.startsWith ("fxchain:"))
+    {
+        layerChain = key.getTrailingIntValue();
+        layers::ensureLayered (eng);
+        const auto v = layers::read (eng);
+        if (! juce::isPositiveAndBelow (layerChain, (int) v.layers.size())) return;
+        target = v.layers[(size_t) layerChain].chain;
+    }
+    auto effects = [&eng, layerChain]
+    {
+        if (layerChain < 0) return syndice::effects (eng);
+        const auto v = layers::read (eng);
+        return juce::isPositiveAndBelow (layerChain, (int) v.layers.size()) ? v.layers[(size_t) layerChain].fx : std::vector<rig::Block*>();
+    };
     auto synth = [src] { return dynamic_cast<rig::SynthBlock*> (src); };
     eng.checkpoint();
     auto ids = [&] (std::initializer_list<const char*> list) { if (src != nullptr) for (auto* pid : list) rollParam (*src, paramIndex (*src, pid), rng); };
-    if (key == "fxchain")
+    if (key == "fxchain" || key.startsWith ("fxchain:"))
     {
         // a new chain: the locked effects stay where they are, the rest go, two to four new ones come in
+        // (a layer's chain: one to three)
         static const rig::NodeType kinds[] { rig::NodeType::Chorus, rig::NodeType::Phaser, rig::NodeType::Flanger, rig::NodeType::Tremolo,
                                              rig::NodeType::Delay, rig::NodeType::Delay, rig::NodeType::Reverb, rig::NodeType::Reverb,
                                              rig::NodeType::Comp, rig::NodeType::Overdrive, rig::NodeType::Crusher, rig::NodeType::Rotary, rig::NodeType::Vibe,
@@ -205,7 +230,7 @@ void rollPanel (SynsmithProcessor& proc, const juce::String& key, juce::Random& 
         juce::StringArray gone;
         for (auto* b : effects()) if (! isLocked ("fx:" + juce::String (b->id))) gone.add (b->id);
         for (auto& g : gone) eng.remove (g);
-        const int n = 2 + rng.nextInt (3);
+        const int n = layerChain >= 0 ? 1 + rng.nextInt (3) : 2 + rng.nextInt (3);
         std::vector<rig::NodeType> pick;
         for (int i = 0; i < n; ++i) pick.push_back (kinds[rng.nextInt ((int) std::size (kinds))]);
         // in a sensible order: dynamics and drive first, modulation, then time
@@ -216,13 +241,31 @@ void rollPanel (SynsmithProcessor& proc, const juce::String& key, juce::Random& 
             if (auto node = eng.createNode (t))
             {
                 if (auto* blk = dynamic_cast<rig::Block*> (node.get())) rollEffect (*blk, rng);
-                eng.insert (std::move (node), eng.getRoot(), -1);
+                eng.insert (std::move (node), *target, -1);
             }
         eng.notifyGraphChanged();
     }
     else if (key.startsWith ("fx:"))
     {
-        for (auto* b : effects()) if (juce::String (b->id) == key.substring (3)) rollEffect (*b, rng);
+        // any chain's effect
+        rig::Block* fxb = dynamic_cast<rig::Block*> (eng.findNode (key.substring (3)));
+        if (fxb != nullptr) rollEffect (*fxb, rng);
+    }
+    else if (key == "engine")
+    {
+        // a Synth Engine layer: now and then another engine (unless its kind is locked), then its knobs
+        if (auto* en = dynamic_cast<rig::EngineBlock*> (src))
+        {
+            if (! isLocked ("engine:type") && rng.nextFloat() < 0.3f)
+            {
+                en->set (rig::EngineBlock::pEngine, (float) rng.nextInt (rig::EngineBlock::numEngines));
+                en->onChoiceChanged (rig::EngineBlock::pEngine);
+            }
+            for (int i = rig::EngineBlock::pE1; i <= rig::EngineBlock::pE8; ++i) rollParam (*en, i, rng);
+            for (int i : { (int) rig::EngineBlock::pUnison, (int) rig::EngineBlock::pDetune, (int) rig::EngineBlock::pWidth, (int) rig::EngineBlock::pEnvMorph })
+                rollParam (*en, i, rng);
+            en->touched();
+        }
     }
     else if (key == "oscA" || key == "oscB")
     {
@@ -290,11 +333,11 @@ void rollAll (SynsmithProcessor& proc, juce::Random& rng)
         const int other = from[(size_t) rng.nextInt ((int) from.size())];
         rig::Engine::UndoGroup group (proc.engine);
         const bool anyLocked = ! proc.locks.isEmpty();
-        if (! anyLocked || dynamic_cast<rig::SynthBlock*> (source (proc.engine)) == nullptr)
+        if (! anyLocked || dynamic_cast<rig::SynthBlock*> (source (proc.engine, proc.selectedLayer)) == nullptr)
         {
             proc.loadSound (base);   // the whole patch, its modulation too
             for (auto& k : partKeys()) if (rng.nextFloat() < 0.3f) takeFrom (proc, other, k, rng, 0.08f);
-            if (auto* sy = dynamic_cast<rig::SynthBlock*> (source (proc.engine)))
+            if (auto* sy = dynamic_cast<rig::SynthBlock*> (source (proc.engine, proc.selectedLayer)))
                 for (auto& k : partKeys()) for (int i : partParams (*sy, k)) nudgeParam (*sy, i, rng, 0.05f);
         }
         else
@@ -306,11 +349,19 @@ void rollAll (SynsmithProcessor& proc, juce::Random& rng)
         return;
     }
     auto& eng = proc.engine;
-    auto synth = [&eng] { return dynamic_cast<rig::SynthBlock*> (source (eng)); };
+    auto synth = [&eng, &proc] { return dynamic_cast<rig::SynthBlock*> (source (eng, proc.selectedLayer)); };
     auto effects = [&eng] { return syndice::effects (eng); };
     juce::StringArray keys;
     if (synth() != nullptr) keys.addArray ({ "oscA", "oscB", "filter", "amp", "env2", "master" });
+    else if (dynamic_cast<rig::EngineBlock*> (source (eng, proc.selectedLayer)) != nullptr) keys.addArray ({ "engine", "filter", "amp", "env2", "master" });
     else keys.add ("source");
+    // each layer's own chain, where it has one
+    {
+        const auto v = layers::read (eng);
+        if (v.isSplit())
+            for (int i = 0; i < (int) v.layers.size(); ++i)
+                if (! v.layers[(size_t) i].fx.empty() && ! isLocked ("fxchain:" + juce::String (i))) keys.add ("fxchain:" + juce::String (i));
+    }
     // the chain: a new one unless it's locked; then each effect that isn't locked
     if (! isLocked ("fxchain")) keys.add ("fxchain");
     else for (auto* b : effects()) keys.add ("fx:" + juce::String (b->id));

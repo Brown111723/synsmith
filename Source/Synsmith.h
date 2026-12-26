@@ -28,6 +28,10 @@ public:
     juce::AudioParameterChoice* sound = nullptr;
     /** The editor's locks: the parts the dice leave alone ("oscA", "filter", "fx:<id>"...). */
     juce::StringArray locks;
+    /** The layer the editor (and the dice's panel keys) is on. */
+    int selectedLayer = 0;
+    /** Where the EASY page's morph puck is (0..1 each way). */
+    float morphX = 0.5f, morphY = 0.5f;
 
     /** The browser's filter, which the dice follow: a category ("" = all), tags (any of a group's, all of the
         groups), an oscillator configuration, a name search, favourites only. */

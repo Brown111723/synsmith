@@ -5,19 +5,26 @@ standalone app and a VST3 instrument, and it's built into [Tracksmith](https://g
 
 It's built for dark, heavy, rhythmic music: game and film scores, industrial, metal, and melancholic rock.
 
-- **302 patches in 13 categories** (Industrial & Mechanical, Cinematic & Hybrid, Metal & Heavy Rock, Dark &
+- **Up to four layers**, each any kind of synthesis, mixed freely in one patch: Classic (two wavetable / sample
+  oscillators), Sampler, or one of 15 engines - Virtual Analog, FM, Phase Distortion, Additive, Wavefolder,
+  String, Modal, Tube, Formant, Noise / Resonator, Ring / AM, Linear Arithmetic, Wave Terrain, Scanned, Vector
+- **EASY page**: an XY morph pad (a corner per layer), eight macros that move the whole patch (Bright, Bite,
+  Attack, Tail, Dirt, Width, Space, Motion) and dice for everything, the layers, the morph and the macros
+- **SYNTH page** for the layer you pick: its oscillators or engine, filter, envelopes and voice
+- **EFFECTS page**: every effect in a list on the left. Drag one between effects to add it, or onto an effect to
+  replace it. Each layer has its own chain, then a master chain. Drag titles to reorder or move effects between
+  chains; right-click for replace, bypass, dice, lock, duplicate, move, remove.
+- **329 patches in 13 categories** (Industrial & Mechanical, Cinematic & Hybrid, Metal & Heavy Rock, Dark &
   Atmospheric, Bass, Leads, Pads, Keys, Plucks & Sequences, Guitars & Organic, Sound Effects, Strings, Choirs /
-  Brass / Winds), each with a description and tags
+  Brass / Winds), 27 of them multi-engine, each with a description and tags
 - A **browser** by category, name, tags (instrument, character, mood, role, intensity, sound design), oscillator
   configuration and favourites, and **dice that follow it**: filter to Metal + Distorted and every roll breeds a
   new sound from those patches. Locked parts stay put.
-- Two oscillators, each a wavetable or a sample (classic, time-stretch or granular); filters, envelopes,
-  modulation, up to four layers on a split, and Rigsmith's effects
 - Your favourites and saved patches are shared between Synsmith on its own and inside Tracksmith
 
-Where it's going (see [docs/DESIGN.md](docs/DESIGN.md)): four layers of interchangeable synthesis engines (FM,
-additive, physical modelling, granular, formant, wavefolding and more), an EASY page with an XY morph puck and
-macros, an ADVANCED page, a chain of effects per layer plus a master chain, and a much bigger library.
+Where it's going (see [docs/DESIGN.md](docs/DESIGN.md)): a VAST-style Motion effect (rhythmic convolution,
+multiple delays and reverbs, step gates), granular and spectral engines, and a much bigger library of designed
+sources and presets.
 
 ## Building
 

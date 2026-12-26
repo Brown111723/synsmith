@@ -5,7 +5,9 @@
 
 namespace ts
 {
-/** Synsmith's own window: a synth, not a pedalboard. Four pages -
+/** Synsmith's own window: a synth, not a pedalboard. Up to four layers, each any kind of synthesis (the bar
+    across SYNTH / EFFECTS / EASY picks the one you're editing). Five pages -
+      EASY:    the morph pad (a corner per layer), eight macros, dice for everything;
       BROWSE:  the library (categories, search, tags, oscillator configurations, favourites); the dice follow it;
       SYNTH:   two wavetable oscillators (or the sampler), sub / noise, the filter, two envelopes and the
                voice, every knob showing the modulation on it (drag a source from the strip onto a knob);
@@ -23,7 +25,7 @@ public:
 
     SynsmithProcessor& proc;
     rig::Engine& engine() { return proc.engine; }
-    /** The block that plays the notes (the first Synth, else the first Sampler). */
+    /** The block that plays the notes: the selected layer's (a Synth, a Synth Engine or a Sampler). */
     rig::Block* source();
     rig::SynthBlock* synth() { return dynamic_cast<rig::SynthBlock*> (source()); }
     rig::SamplerBlock* sampler() { return dynamic_cast<rig::SamplerBlock*> (source()); }
@@ -48,7 +50,14 @@ public:
     class FilterGraph;
     class OscPanel;
     class BrowsePage;
-    static constexpr int numPages = 4;   // SYNTH, EFFECTS, MOD, BROWSE
+    class EasyPage;
+    class LayerBar;
+    static constexpr int numPages = 5;   // SYNTH, EFFECTS, MOD, BROWSE, EASY
+    /** Edit layer i (SYNTH and the layer's effects follow it). */
+    void selectLayer (int);
+    /** Roll one layer: its sound and its own effects (its locks kept). */
+    void rollLayer (int);
+    void repaintLayers();
     /** The next or previous patch in the browser's filter (or the whole library). */
     void step (int delta);
 
@@ -60,11 +69,14 @@ private:
     void nodeWillBeDeleted (rig::Node&) override;
     void graphChanged() override { stale = true; }
     juce::ComboBox soundBox;
-    std::array<juce::TextButton, 4> tabs;
+    std::array<juce::TextButton, numPages> tabs;
     juce::TextButton prevBtn { juce::String::fromUTF8 ("\xe2\x80\xb9") }, nextBtn { juce::String::fromUTF8 ("\xe2\x80\xba") };
     juce::Rectangle<int> diceNote;
     IconButton randomBtn { "Roll", icons::dice() };
-    std::unique_ptr<Page> pages[4];
+    std::unique_ptr<Page> pages[numPages];
+    std::unique_ptr<LayerBar> layerBar;
+    int barTicks = 0;
+    void rollLayerKeys (int layer, juce::Random&);
     juce::Rectangle<int> headerArea;
     juce::String graphSignature();
 };

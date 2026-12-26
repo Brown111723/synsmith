@@ -50,6 +50,10 @@ a mod envelope, so switching engines keeps the feel of the patch.
 
 ## Playing it
 
+(Built in 1.1: the layers, the 15 engines below Classic except Granular, EASY / SYNTH / EFFECTS as described. A
+layer is a path of a parallel split whose chain starts with its source; effects after the split are the master
+chain - see `Source/SynsmithLayers.h`.)
+
 - **EASY page**: the patch name and browser, a large **XY morph puck** (it crossfades and reshapes the four layers;
   the corners are the layers), **8 macros** (named per patch: Tone, Grit, Motion, Space, Bite, Width, Body, Chaos),
   and **dice** everywhere: whole patch, each layer, each effect chain.

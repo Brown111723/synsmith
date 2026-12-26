@@ -1,6 +1,8 @@
 #include "SynsmithEditor.h"
 #include <numeric>
 #include "SynsmithDice.h"
+#include "SynsmithLayers.h"
+#include "Engine/Engines.h"
 #include "UI/EffectPanel.h"
 #include "Family/Knobs.h"
 #include "UI/Inspector.h"
@@ -145,6 +147,8 @@ public:
             static const juce::StringArray faderIds { "attack", "decay", "sustain", "release", "matk", "mdec", "msus", "mrel", "hold" };
             fader = faderIds.contains (pid) || nm == "attack" || nm == "decay" || nm == "sustain" || nm == "release" || nm == "hold"
                     || nm == "level" || nm == "volume" || nm == "gain" || nm.endsWith (" level") || pid.endsWith ("level") || pid == "sub" || pid == "noise";
+            // a Synth Engine's eight knobs are knobs, whatever an engine calls them
+            if (pid.length() == 2 && pid[0] == 'e' && juce::CharacterFunctions::isDigit (pid[1])) fader = false;
         }
         if (s.toggle)
         {
@@ -173,6 +177,7 @@ public:
         juce::ignoreUnused (t);
     }
     bool isSwitch() const { return box != nullptr || tog != nullptr; }
+    bool isFader() const { return fader && box == nullptr && tog == nullptr; }
     void sync()
     {
         if (tog != nullptr) tog->setToggleState (block->getBase (param) > 0.5f, juce::dontSendNotification);
@@ -1335,7 +1340,8 @@ public:
         }
         else if (src != nullptr)
         {
-            // an older patch (a Sampler on its own): its knobs, as they are
+            // a Synth Engine or a Sampler: its knobs, in its own groups
+            if (auto* en = dynamic_cast<rig::EngineBlock*> (src)) shownEngine = en->getChoice (rig::EngineBlock::pEngine);
             for (auto& [title, ps] : src->panelGroups())
             {
                 Legacy l;
@@ -1373,6 +1379,57 @@ public:
             auto s = strip.reduced (12, 6).withTrimmedLeft (120);
             const int w = juce::jmin (120, chips.isEmpty() ? 0 : (s.getWidth() - 6 * (chips.size() - 1)) / juce::jmax (1, chips.size()));
             for (auto* c : chips) { c->setBounds (s.removeFromLeft (w)); s.removeFromLeft (6); }
+        }
+        auto layRow = [] (juce::Rectangle<int> row, std::vector<Knob*>& ks, int maxKnob)
+        {
+            // a selector takes more room, a fader less
+            float units = 0;
+            for (auto* k : ks) units += k->isSwitch() ? 1.8f : k->isFader() ? 0.8f : 1.0f;
+            const float uw = (float) row.getWidth() / juce::jmax (1.0f, units);
+            for (auto* k : ks)
+            {
+                const int w = juce::roundToInt (uw * (k->isSwitch() ? 1.8f : k->isFader() ? 0.8f : 1.0f));
+                auto cell = row.removeFromLeft (w);
+                if (k->isSwitch()) k->setBounds (cell.withSizeKeepingCentre (juce::jmin (w - 6, 170), 46));
+                else k->setBounds (cell.withSizeKeepingCentre (juce::jmin (w, maxKnob), juce::jmin (cell.getHeight(), k->isFader() ? 150 : maxKnob + 26)));
+            }
+        };
+        if (dynamic_cast<rig::EngineBlock*> (ed.source()) != nullptr && legacy.size() >= 4)
+        {
+            // a Synth Engine: the engine and the filter across the top, the envelopes, pitch and voice below
+            auto find = [this] (const char* t) -> Legacy* { for (auto& l : legacy) if (l.title.equalsIgnoreCase (t)) return &l; return nullptr; };
+            const int gap = 8;
+            auto top = r.removeFromTop (r.getHeight() * 52 / 100);
+            r.removeFromTop (gap);
+            std::vector<Legacy*> topRow { find ("ENGINE"), find ("FILTER") }, bottom;
+            for (auto& l : legacy) if (&l != topRow[0] && &l != topRow[1]) bottom.push_back (&l);
+            if (topRow[0] != nullptr) { topRow[0]->r = top.removeFromLeft (top.getWidth() * 60 / 100); top.removeFromLeft (gap); }
+            if (topRow[1] != nullptr) topRow[1]->r = top;
+            const int bw = (r.getWidth() - gap * ((int) bottom.size() - 1)) / juce::jmax (1, (int) bottom.size());
+            for (auto* l : bottom) { l->r = r.removeFromLeft (bw); r.removeFromLeft (gap); }
+            for (auto& l : legacy)
+            {
+                auto in = l.r.reduced (12, 10).withTrimmedTop (24);
+                if (&l == topRow[0] && ! l.knobs.empty() && l.knobs.front()->isSwitch())
+                {
+                    // the engine's name: a wide selector on its own line, then its eight knobs
+                    l.knobs.front()->setBounds (in.removeFromTop (46).removeFromLeft (220));
+                    std::vector<Knob*> rest (l.knobs.begin() + 1, l.knobs.end());
+                    const int half = (int) rest.size() > 6 ? ((int) rest.size() + 1) / 2 : (int) rest.size();
+                    std::vector<Knob*> a (rest.begin(), rest.begin() + half), b (rest.begin() + half, rest.end());
+                    if (b.empty()) layRow (in, a, 84);
+                    else { const int rh = in.getHeight() / 2; layRow (in.removeFromTop (rh), a, 74); layRow (in, b, 74); }
+                }
+                else if ((int) l.knobs.size() > 5 && l.r.getWidth() < 420)
+                {
+                    std::vector<Knob*> a (l.knobs.begin(), l.knobs.begin() + ((int) l.knobs.size() + 1) / 2), b (l.knobs.begin() + ((int) l.knobs.size() + 1) / 2, l.knobs.end());
+                    const int rh = in.getHeight() / 2;
+                    layRow (in.removeFromTop (rh), a, 62);
+                    layRow (in, b, 62);
+                }
+                else layRow (in, l.knobs, 70);
+            }
+            return;
         }
         if (ed.synth() == nullptr)
         {
@@ -1461,7 +1518,7 @@ public:
             return;
         }
         if (ed.synth() == nullptr)
-            for (auto& l : legacy) card (g, l.r.toFloat(), l.title);
+            for (auto& l : legacy) card (g, l.r.toFloat(), l.title, l.title.containsIgnoreCase ("engine") ? keyAccent : col::text);
         else
         {
             card (g, filterR.toFloat(), "FILTER");
@@ -1480,6 +1537,12 @@ public:
     void tick() override
     {
         Page::tick();
+        // a Synth Engine layer: its knobs are named after the engine, so a new engine is a new page
+        if (auto* en = dynamic_cast<rig::EngineBlock*> (ed.source()); en != nullptr && en->getChoice (rig::EngineBlock::pEngine) != shownEngine)
+        {
+            build();
+            return;
+        }
         if (ed.synth() != nullptr)
         {
             oscA.tick(); oscB.tick(); syncFilter(); filterG.repaint(); ampG.repaint(); envG.repaint(); outBar.tick();
@@ -1498,173 +1561,952 @@ public:
     KeysOutputBar outBar { ed };
     SegmentedButtons playSwitch { { "Poly", "Mono", "Legato" }, keyAccent };
     int playParam = -1;
+    int shownEngine = -1;
     juce::OwnedArray<SourceChip> chips;
     struct Legacy { juce::String title; std::vector<Knob*> knobs; juce::Rectangle<int> r; };
     std::vector<Legacy> legacy;
     juce::Rectangle<int> stripR, filterR, ampR, envR, masterR;
 };
 
+namespace
+{
+bool isFxType (rig::NodeType t)
+{
+    if (t == rig::NodeType::Tuner || t == rig::NodeType::Nam || t == rig::NodeType::Ir || t == rig::NodeType::Plugin
+        || t == rig::NodeType::Send || t == rig::NodeType::Return) return false;
+    const auto& src = rig::sourceTypes();
+    return rig::categoryForBuiltIn (t) != rig::Category::Source && std::find (src.begin(), src.end(), t) == src.end();
+}
+
+const std::vector<std::pair<juce::String, std::vector<rig::NodeType>>>& fxGroups()
+{
+    static const auto groups = []
+    {
+        std::vector<std::pair<juce::String, std::vector<rig::NodeType>>> out;
+        for (auto& [group, list] : rig::builtInGroups())
+        {
+            std::vector<rig::NodeType> keep;
+            for (auto t : list) if (isFxType (t)) keep.push_back (t);
+            if (! keep.empty()) out.push_back ({ group, keep });
+        }
+        return out;
+    }();
+    return groups;
+}
+
+void addFxItems (juce::PopupMenu& m, const std::function<void (rig::NodeType)>& pick, rig::NodeType ticked = rig::NodeType::Tuner)
+{
+    for (auto& [group, list] : fxGroups())
+    {
+        juce::PopupMenu sub;
+        for (auto t : list) sub.addItem (rig::builtInMenuName (t), true, t == ticked, [pick, t] { pick (t); });
+        m.addSubMenu (group, sub);
+    }
+}
+
+/** Every effect by group, with a search: drag one onto a chain (between effects: add it; onto one: replace it),
+    or double-click to add it to the layer's chain. */
+class FxBrowser : public juce::Component, public juce::TooltipClient
+{
+public:
+    FxBrowser()
+    {
+        search.setTextToShowWhenEmpty ("Search effects", col::dim);
+        search.onTextChange = [this] { refilter(); };
+        addAndMakeVisible (search);
+        refilter();
+    }
+    std::function<void (rig::NodeType)> onAdd;
+    struct Row { juce::String text; rig::NodeType type = rig::NodeType::Tuner; bool header = false; };
+    std::vector<Row> rows;
+    juce::TextEditor search;
+    int scroll = 0, hover = -1;
+    static constexpr int rowH = 22;
+
+    void refilter()
+    {
+        rows.clear();
+        const auto q = search.getText().trim();
+        for (auto& [g, list] : fxGroups())
+        {
+            std::vector<Row> items;
+            for (auto t : list)
+            {
+                const auto name = rig::builtInShortName (t);
+                if (q.isEmpty() || name.containsIgnoreCase (q) || g.containsIgnoreCase (q) || rig::builtInBlurb (t).containsIgnoreCase (q))
+                    items.push_back ({ name, t, false });
+            }
+            if (items.empty()) continue;
+            rows.push_back ({ g.toUpperCase(), rig::NodeType::Tuner, true });
+            rows.insert (rows.end(), items.begin(), items.end());
+        }
+        scroll = 0;
+        repaint();
+    }
+    juce::Rectangle<int> listR() const { return getLocalBounds().reduced (6).withTrimmedTop (34); }
+    int rowAt (juce::Point<int> p) const
+    {
+        if (! listR().contains (p)) return -1;
+        const int i = (p.y - listR().getY() + scroll) / rowH;
+        return i < (int) rows.size() ? i : -1;
+    }
+    void resized() override { search.setBounds (getLocalBounds().reduced (6).removeFromTop (28)); }
+    void paint (juce::Graphics& g) override
+    {
+        card (g, getLocalBounds().toFloat());
+        auto lr = listR();
+        g.reduceClipRegion (lr);
+        for (int i = scroll / rowH; i < (int) rows.size(); ++i)
+        {
+            const juce::Rectangle<int> r (lr.getX(), lr.getY() + i * rowH - scroll, lr.getWidth(), rowH);
+            if (r.getY() > lr.getBottom()) break;
+            auto& row = rows[(size_t) i];
+            if (row.header)
+            {
+                g.setColour (col::dim);
+                g.setFont (Fonts::ui (9.5f, true));
+                g.drawText (row.text, r.withTrimmedLeft (4).withTrimmedTop (6), juce::Justification::centredLeft);
+                continue;
+            }
+            if (i == hover) { g.setColour (col::line2); g.fillRoundedRectangle (r.toFloat().reduced (0.0f, 1.0f), 4.0f); }
+            g.setColour (rig::categoryColour (rig::categoryForBuiltIn (row.type)));
+            g.fillEllipse ((float) r.getX() + 8.0f, (float) r.getCentreY() - 3.0f, 6.0f, 6.0f);
+            g.setColour (col::text);
+            g.setFont (Fonts::ui (12.0f));
+            g.drawText (row.text, r.withTrimmedLeft (22), juce::Justification::centredLeft);
+        }
+    }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    {
+        const int maxScroll = juce::jmax (0, (int) rows.size() * rowH - listR().getHeight());
+        scroll = juce::jlimit (0, maxScroll, scroll - juce::roundToInt (w.deltaY * 160.0f));
+        repaint();
+    }
+    void mouseMove (const juce::MouseEvent& e) override { const int h = rowAt (e.getPosition()); if (h != hover) { hover = h; repaint(); } }
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        const int i = rowAt (e.getMouseDownPosition());
+        if (i < 0 || rows[(size_t) i].header || e.getDistanceFromDragStart() < 5) return;
+        if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor (this); c != nullptr && ! c->isDragAndDropActive())
+        {
+            // the drag carries a chip with the effect's name, not the whole list
+            const auto& row = rows[(size_t) i];
+            juce::Image img (juce::Image::ARGB, 150, 24, true);
+            {
+                juce::Graphics g (img);
+                g.setColour (col::raised.withAlpha (0.95f));
+                g.fillRoundedRectangle (0.5f, 0.5f, 149.0f, 23.0f, 5.0f);
+                g.setColour (keyAccent);
+                g.drawRoundedRectangle (0.5f, 0.5f, 149.0f, 23.0f, 5.0f, 1.0f);
+                g.setColour (rig::categoryColour (rig::categoryForBuiltIn (row.type)));
+                g.fillEllipse (8.0f, 9.0f, 6.0f, 6.0f);
+                g.setColour (col::bright);
+                g.setFont (Fonts::ui (12.0f, true));
+                g.drawText (row.text, 20, 0, 126, 24, juce::Justification::centredLeft);
+            }
+            c->startDragging ("ksnew:" + rig::nodeTypeToString (row.type), this, juce::ScaledImage (img), false, nullptr);
+        }
+    }
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        const int i = rowAt (e.getPosition());
+        if (i >= 0 && ! rows[(size_t) i].header && onAdd) onAdd (rows[(size_t) i].type);
+    }
+    juce::String getTooltip() override
+    {
+        const int i = rowAt (getMouseXYRelative());
+        if (i < 0 || rows[(size_t) i].header) return {};
+        return rig::builtInBlurb (rows[(size_t) i].type) + "\nDrag onto a chain (onto an effect: replace it). Double-click: add to the layer.";
+    }
+};
+}
+
 //==============================================================================
-/** The effects: one panel each, in signal order (drag a title to reorder). The chain's dice and lock beside
-    "+ Add effect": the dice builds a new chain (keeping locked effects), each panel's dice rolls just that one. */
+/** The effects: the list of every effect on the left; the selected layer's own chain; the master chain (every
+    layer goes through it). Drag from the list to add (onto an effect: replace it), drag a panel's title to
+    reorder or move it between the chains, right-click a panel for replace / bypass / dice / move / remove. */
 class SynsmithEditor::FxPage : public SynsmithEditor::Page
 {
 public:
-    explicit FxPage (SynsmithEditor& e) : Page (e), chainTools (e, "fxchain")
+    explicit FxPage (SynsmithEditor& e) : Page (e), layerCol (*this, false), masterCol (*this, true)
     {
-        addBtn.onClick = [this] { addMenu(); };
-        addAndMakeVisible (addBtn);
-        addAndMakeVisible (chainTools);
-        view.setViewedComponent (&inner, false);
-        view.setScrollBarsShown (true, false);
-        addAndMakeVisible (view);
-        inner.owner = this;
+        browser.onAdd = [this] (rig::NodeType t) { addTo (false, t, -1); };
+        addAndMakeVisible (browser);
+        addAndMakeVisible (layerCol);
+        addAndMakeVisible (masterCol);
     }
-    PanelTools chainTools;
-    juce::TextButton addBtn { "+ ADD EFFECT" };
-    juce::Viewport view;
-    juce::OwnedArray<rig::EffectPanel> panels;
-    int dropAt = -1;
-    struct Inner : juce::Component, juce::DragAndDropTarget
+
+    struct Column : juce::Component, juce::DragAndDropTarget
     {
-        FxPage* owner = nullptr;
+        Column (FxPage& o, bool m) : owner (o), master (m), tools (o.ed, m ? "fxchain" : "fxchain:0")
+        {
+            addBtn.onClick = [this]
+            {
+                juce::PopupMenu menu;
+                addFxItems (menu, [safe = juce::Component::SafePointer<Column> (this)] (rig::NodeType t) { if (safe != nullptr) safe->owner.addTo (safe->master, t, -1); });
+                menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addBtn));
+            };
+            addBtn.setTooltip ("Add an effect at the end of this chain (or drag one from the list)");
+            addAndMakeVisible (addBtn);
+            addAndMakeVisible (tools);
+            view.setViewedComponent (&inner, false);
+            view.setScrollBarsShown (true, false);
+            addAndMakeVisible (view);
+        }
+        FxPage& owner;
+        const bool master;
+        PanelTools tools;
+        juce::TextButton addBtn { "+ ADD" };
+        juce::Viewport view;
+        juce::Component inner;
+        juce::OwnedArray<rig::EffectPanel> panels;
+        juce::String title, sub;
+        int dropAt = -1, replaceAt = -1;
+
+        bool isInterestedInDragSource (const SourceDetails& d) override
+        {
+            const auto s = d.description.toString();
+            return s.startsWith ("ksfx:") || s.startsWith ("ksnew:");
+        }
+        void itemDragMove (const SourceDetails& d) override
+        {
+            const auto p = inner.getLocalPoint (this, d.localPosition);
+            const bool isNew = d.description.toString().startsWith ("ksnew:");
+            int at = panels.size(), rep = -1;
+            for (int i = 0; i < panels.size(); ++i)
+            {
+                const auto b = panels[i]->getBounds();
+                if (isNew && p.y > b.getY() + b.getHeight() / 4 && p.y < b.getBottom() - b.getHeight() / 4) { rep = i; at = -1; break; }
+                if (p.y < b.getCentreY()) { at = i; break; }
+            }
+            if (at != dropAt || rep != replaceAt) { dropAt = at; replaceAt = rep; repaint(); }
+        }
+        void itemDragExit (const SourceDetails&) override { dropAt = replaceAt = -1; repaint(); }
+        void itemDropped (const SourceDetails& d) override
+        {
+            const auto s = d.description.toString();
+            const int at = dropAt, rep = replaceAt;
+            dropAt = replaceAt = -1;
+            repaint();
+            if (s.startsWith ("ksnew:"))
+            {
+                const auto t = rig::nodeTypeFromString (s.fromFirstOccurrenceOf ("ksnew:", false, false));
+                if (rep >= 0 && rep < panels.size()) owner.replaceWith (panels[rep]->getBlock().id, t);
+                else owner.addTo (master, t, at);
+            }
+            else owner.moveTo (s.fromFirstOccurrenceOf ("ksfx:", false, false), master, at);
+        }
         void paint (juce::Graphics& g) override
         {
-            if (owner->panels.isEmpty())
+            card (g, getLocalBounds().toFloat(), title, master ? col::text : keyAccent);
+            g.setColour (col::dim);
+            g.setFont (Fonts::ui (10.0f));
+            g.drawText (sub, getLocalBounds().reduced (12, 8).removeFromTop (16).withTrimmedLeft (juce::GlyphArrangement::getStringWidthInt (Fonts::ui (11.0f, true), title) + 10).withTrimmedRight (140),
+                        juce::Justification::centredLeft);
+            if (panels.isEmpty())
             {
                 g.setColour (col::muted);
-                g.setFont (Fonts::ui (13.0f));
-                g.drawText ("No effects yet: + Add effect, or roll the chain's dice", getLocalBounds(), juce::Justification::centred);
+                g.setFont (Fonts::ui (12.5f));
+                g.drawFittedText (master ? "No master effects.\nDrag one here from the list: every layer goes through it."
+                                         : "This layer has no effects of its own.\nDrag one here from the list (or roll the chain's dice).",
+                                  view.getBounds().reduced (20), juce::Justification::centred, 3);
             }
         }
         void paintOverChildren (juce::Graphics& g) override
         {
-            if (owner->dropAt < 0) return;
-            const int y = owner->dropAt < owner->panels.size() ? owner->panels[owner->dropAt]->getY() - 5 : (owner->panels.isEmpty() ? 0 : owner->panels.getLast()->getBottom() + 3);
-            g.setColour (keyAccent);
-            g.fillRoundedRectangle (4.0f, (float) y - 1.5f, (float) getWidth() - 8.0f, 3.0f, 1.5f);
+            if (replaceAt >= 0 && replaceAt < panels.size())
+            {
+                auto r = getLocalArea (&inner, panels[replaceAt]->getBounds()).toFloat().getIntersection (view.getBounds().toFloat());
+                g.setColour (keyAccent.withAlpha (0.16f));
+                g.fillRoundedRectangle (r, 6.0f);
+                g.setColour (keyAccent);
+                g.drawRoundedRectangle (r.reduced (1.0f), 6.0f, 2.0f);
+                g.setFont (Fonts::ui (13.0f, true));
+                g.drawText ("REPLACE", r, juce::Justification::centred);
+            }
+            else if (dropAt >= 0)
+            {
+                int y = view.getY() + 2;
+                if (dropAt < panels.size()) y = getLocalArea (&inner, panels[dropAt]->getBounds()).getY() - 4;
+                else if (! panels.isEmpty()) y = getLocalArea (&inner, panels.getLast()->getBounds()).getBottom() + 4;
+                y = juce::jlimit (view.getY(), view.getBottom() - 3, y);
+                g.setColour (keyAccent);
+                g.fillRoundedRectangle ((float) view.getX() + 4.0f, (float) y - 1.5f, (float) view.getWidth() - 8.0f, 3.0f, 1.5f);
+            }
         }
-        bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("ksfx:"); }
-        void itemDragMove (const SourceDetails& d) override
+        void resized() override
         {
-            int at = owner->panels.size();
-            for (int i = 0; i < owner->panels.size(); ++i) if (d.localPosition.y < owner->panels[i]->getBounds().getCentreY()) { at = i; break; }
-            if (at != owner->dropAt) { owner->dropAt = at; repaint(); }
+            auto r = getLocalBounds().reduced (8);
+            auto h = r.removeFromTop (24);
+            addBtn.setBounds (h.removeFromRight (64));
+            h.removeFromRight (6);
+            tools.setBounds (h.removeFromRight (52).withSizeKeepingCentre (52, 24));
+            r.removeFromTop (6);
+            view.setBounds (r);
+            layout();
         }
-        void itemDragExit (const SourceDetails&) override { owner->dropAt = -1; repaint(); }
-        void itemDropped (const SourceDetails& d) override
+        void layout()
         {
-            const int to = owner->dropAt;
-            owner->dropAt = -1;
-            repaint();
-            owner->moveTo (d.description.toString().fromFirstOccurrenceOf ("ksfx:", false, false), to);
+            const int gap = 8, w0 = view.getWidth();
+            auto total = [&] (int w) { int t = 0; for (auto* p : panels) t += p->heightFor (w) + gap; return t; };
+            const int w = w0 - (total (w0) > view.getHeight() ? 10 : 0);
+            inner.setSize (w, juce::jmax (view.getHeight(), total (w)));
+            int y = 0;
+            for (auto* p : panels) { const int ph = p->heightFor (w); p->setBounds (0, y, w, ph); y += ph + gap; }
         }
-    } inner;
+    };
 
-    void moveTo (const juce::String& id, int to)
+    FxBrowser browser;
+    Column layerCol, masterCol;
+    juce::Rectangle<int> hintR;
+
+    int layerIndex()
     {
-        if (to < 0) return;
-        int from = -1;
-        for (int i = 0; i < panels.size(); ++i) if (juce::String (panels[i]->getBlock().id) == id) from = i;
-        if (from < 0 || to == from || to == from + 1) return;
+        const auto v = layers::read (ed.engine());
+        return v.layers.empty() ? 0 : juce::jlimit (0, (int) v.layers.size() - 1, ed.proc.selectedLayer);
+    }
+    std::vector<rig::Block*> blocksFor (bool master)
+    {
+        const auto v = layers::read (ed.engine());
+        if (v.layers.empty()) return master ? ed.effects() : std::vector<rig::Block*>();
+        if (master) return v.master;
+        return v.isSplit() ? v.layers[(size_t) layerIndex()].fx : std::vector<rig::Block*>();
+    }
+    /** The chain to put an effect on (the layer's: the patch becomes layers if it isn't). */
+    rig::Chain* chainFor (bool master)
+    {
         auto& eng = ed.engine();
-        const int idx = to < panels.size() ? eng.locate (panels[to]->getBlock().id).index : eng.locate (panels.getLast()->getBlock().id).index + 1;
-        if (idx < 0) return;
-        eng.checkpoint();
+        if (master) return &eng.getRoot();
+        if (layers::ensureLayered (eng) == nullptr) return nullptr;
+        const auto v = layers::read (eng);
+        return v.layers.empty() ? nullptr : v.layers[(size_t) layerIndex()].chain;
+    }
+    /** Where in the chain the effect at panel position `at` goes (past the end: after the last effect, or at
+        the chain's end when it has none - never in front of the layer's source). */
+    int indexFor (const std::vector<rig::Block*>& list, int at, const rig::Chain& chain)
+    {
+        auto& eng = ed.engine();
+        if (at >= 0 && at < (int) list.size()) return eng.locate (list[(size_t) at]->id).index;
+        if (! list.empty()) return eng.locate (list.back()->id).index + 1;
+        return (int) chain.nodes.size();
+    }
+
+    void addTo (bool master, rig::NodeType t, int at)
+    {
         juce::Component::SafePointer<FxPage> safe (this);
-        juce::MessageManager::callAsync ([safe, id, idx]
+        juce::MessageManager::callAsync ([safe, master, t, at]
         {
             if (safe == nullptr) return;
-            auto& e = safe->ed.engine();
-            auto l2 = e.locate (id);
-            if (l2.chain != nullptr) e.move (id, *l2.chain, idx);
-            e.markDirty();
+            auto& eng = safe->ed.engine();
+            rig::Engine::UndoGroup group (eng);
+            auto* chain = safe->chainFor (master);
+            if (chain == nullptr) return;
+            const int idx = safe->indexFor (safe->blocksFor (master), at, *chain);
+            eng.insert (eng.createNode (t), *chain, idx);
+            eng.markDirty();
             safe->ed.rebuild();
         });
+    }
+    void replaceWith (const juce::String& id, rig::NodeType t)
+    {
+        juce::Component::SafePointer<FxPage> safe (this);
+        juce::MessageManager::callAsync ([safe, id, t]
+        {
+            if (safe == nullptr) return;
+            auto& eng = safe->ed.engine();
+            eng.checkpoint();
+            eng.replace (id, eng.createNode (t), false);
+            eng.markDirty();
+            safe->ed.rebuild();
+        });
+    }
+    void moveTo (const juce::String& id, bool master, int at)
+    {
+        juce::Component::SafePointer<FxPage> safe (this);
+        juce::MessageManager::callAsync ([safe, id, master, at]
+        {
+            if (safe == nullptr) return;
+            auto& eng = safe->ed.engine();
+            auto list = safe->blocksFor (master);
+            int from = -1;
+            for (int i = 0; i < (int) list.size(); ++i) if (juce::String (list[(size_t) i]->id) == id) from = i;
+            if (from >= 0 && (at == from || at == from + 1 || (at < 0 && from == (int) list.size() - 1))) return;
+            rig::Engine::UndoGroup group (eng);
+            auto* chain = safe->chainFor (master);
+            if (chain == nullptr) return;
+            list = safe->blocksFor (master);
+            eng.move (id, *chain, safe->indexFor (list, at, *chain));
+            eng.markDirty();
+            safe->ed.rebuild();
+        });
+    }
+    void remove (const juce::String& id)
+    {
+        juce::Component::SafePointer<FxPage> safe (this);
+        juce::MessageManager::callAsync ([safe, id]
+        {
+            if (safe == nullptr) return;
+            safe->ed.engine().checkpoint();
+            safe->ed.engine().remove (id);
+            safe->ed.engine().markDirty();
+            safe->ed.rebuild();
+        });
+    }
+    void panelMenu (rig::Block& b, bool master)
+    {
+        const juce::String id (b.id);
+        juce::Component::SafePointer<FxPage> safe (this);
+        juce::PopupMenu m, rep;
+        addFxItems (rep, [safe, id] (rig::NodeType t) { if (safe != nullptr) safe->replaceWith (id, t); }, b.getType());
+        m.addSectionHeader (b.getName());
+        m.addSubMenu ("Replace with", rep);
+        m.addItem (b.bypassed.load() ? "Turn on" : "Bypass", [safe, id]
+        {
+            if (safe == nullptr) return;
+            if (auto* blk = dynamic_cast<rig::Block*> (safe->ed.engine().findNode (id)))
+            {
+                safe->ed.engine().checkpoint();
+                blk->bypassed = ! blk->bypassed.load();
+                safe->ed.engine().markDirty();
+                safe->repaint();
+            }
+        });
+        const bool locked = ed.isLocked ("fx:" + id);
+        m.addItem ("Roll the dice", ! locked, false, [safe, id] { if (safe != nullptr) safe->ed.rollPanel ("fx:" + id); });
+        m.addItem (locked ? "Unlock (the dice may change it)" : "Lock (the dice leave it alone)", [safe, id] { if (safe != nullptr) safe->ed.toggleLock ("fx:" + id); });
+        m.addItem ("Duplicate", [safe, id] { if (safe == nullptr) return; safe->ed.engine().checkpoint(); safe->ed.engine().duplicate (id); safe->ed.engine().markDirty(); safe->ed.rebuild(); });
+        m.addItem (master ? "Move to layer " + juce::String (layerIndex() + 1) : "Move to master", [safe, id, master] { if (safe != nullptr) safe->moveTo (id, ! master, -1); });
+        m.addSeparator();
+        m.addItem ("Remove", [safe, id] { if (safe != nullptr) safe->remove (id); });
+        m.showMenuAsync (juce::PopupMenu::Options());
     }
 
     void forget (rig::Node& n) override
     {
         Page::forget (n);
-        for (int i = panels.size(); --i >= 0;) if (&panels[i]->getBlock() == &n) panels.remove (i);
+        for (auto* c : { &layerCol, &masterCol })
+            for (int i = c->panels.size(); --i >= 0;) if (&c->panels[i]->getBlock() == &n) c->panels.remove (i);
     }
 
     void build() override
     {
         clearKnobs();
-        panels.clear();
-        for (auto* b : ed.effects())
+        const int li = layerIndex();
+        const auto v = layers::read (ed.engine());
+        layerCol.title = "LAYER " + juce::String (li + 1);
+        layerCol.sub = v.layers.empty() ? juce::String() : layers::sourceNameOf (v.layers[(size_t) li].source) + "  -  this layer only";
+        layerCol.tools.key = "fxchain:" + juce::String (li);
+        masterCol.title = "MASTER";
+        masterCol.sub = v.layers.size() > 1 ? "every layer goes through it" : "after the sound";
+        for (auto* c : { &layerCol, &masterCol })
         {
-            const juce::String id (b->id);
-            rig::EffectPanel::Host h;
-            h.engine = &ed.engine();
-            h.roll = [this, id] { ed.rollPanel ("fx:" + id); };
-            h.isLocked = [this, id] { return ed.isLocked ("fx:" + id); };
-            h.setLocked = [this, id] (bool) { ed.toggleLock ("fx:" + id); };
-            h.beginEdit = [this] { ed.engine().checkpoint(); };
-            h.edited = [this] { ed.engine().markDirty(); };
-            h.paramMenu = [this, b] (int param, juce::Component* anchor) { rig::showKnobMenu (ed.engine(), *b, b->id, param, anchor, {}); };
-            h.onRemove = [this, id] { ed.engine().checkpoint(); ed.engine().remove (id); ed.rebuild(); };
-            h.dragDescription = "ksfx:" + id;
-            h.relayout = [this] { resized(); };
-            auto* p = panels.add (new rig::EffectPanel (*b, h, std::make_unique<rig::FxDisplay> (ed.engine(), *b)));
-            inner.addAndMakeVisible (p);
+            c->panels.clear();
+            for (auto* b : blocksFor (c->master))
+            {
+                const juce::String id (b->id);
+                const bool master = c->master;
+                rig::EffectPanel::Host h;
+                h.engine = &ed.engine();
+                h.roll = [this, id] { ed.rollPanel ("fx:" + id); };
+                h.isLocked = [this, id] { return ed.isLocked ("fx:" + id); };
+                h.setLocked = [this, id] (bool) { ed.toggleLock ("fx:" + id); };
+                h.beginEdit = [this] { ed.engine().checkpoint(); };
+                h.edited = [this] { ed.engine().markDirty(); };
+                h.paramMenu = [this, b] (int param, juce::Component* anchor) { rig::showKnobMenu (ed.engine(), *b, b->id, param, anchor, {}); };
+                h.onRemove = [this, id] { remove (id); };
+                h.panelMenu = [this, b, master] { panelMenu (*b, master); };
+                h.dragDescription = "ksfx:" + id;
+                h.relayout = [c] { c->layout(); };
+                auto* p = c->panels.add (new rig::EffectPanel (*b, h, std::make_unique<rig::FxDisplay> (ed.engine(), *b)));
+                c->inner.addAndMakeVisible (p);
+            }
+            c->layout();
+            c->repaint();
         }
         resized();
     }
     void resized() override
     {
         auto r = getLocalBounds().reduced (10);
-        auto top = r.removeFromTop (30);
-        addBtn.setBounds (top.removeFromRight (140));
-        top.removeFromRight (8);
-        chainTools.setBounds (top.removeFromRight (52).withSizeKeepingCentre (52, 24));
-        r.removeFromTop (8);
-        view.setBounds (r);
-        const int gap = 10;
-        auto totalAt = [&] (int w) { int t = 0; for (auto* p : panels) t += p->heightFor (w) + gap; return t; };
-        const int w = r.getWidth() - (totalAt (r.getWidth()) > r.getHeight() ? 10 : 0);
-        inner.setSize (w, juce::jmax (r.getHeight(), totalAt (w)));
-        int y = 0;
-        for (auto* p : panels) { const int ph = p->heightFor (w); p->setBounds (0, y, w, ph); y += ph + gap; }
+        hintR = r.removeFromTop (20);
+        r.removeFromTop (6);
+        browser.setBounds (r.removeFromLeft (200));
+        r.removeFromLeft (10);
+        const int w = (r.getWidth() - 10) / 2;
+        layerCol.setBounds (r.removeFromLeft (w));
+        r.removeFromLeft (10);
+        masterCol.setBounds (r);
     }
     void paint (juce::Graphics& g) override
     {
-        auto top = getLocalBounds().reduced (10).removeFromTop (30);
-        g.setColour (col::muted);
-        g.setFont (Fonts::ui (10.5f, true));
-        g.drawText ("EFFECTS  -  " + juce::String (panels.size()) + (panels.size() == 1 ? " in the chain" : " in the chain, top to bottom"), top, juce::Justification::centredLeft);
-        g.setFont (Fonts::ui (9.5f));
         g.setColour (col::dim);
-        g.drawText ("chain:", chainTools.getBounds().translated (-44, 0).withWidth (40), juce::Justification::centredRight);
+        g.setFont (Fonts::ui (11.0f));
+        g.drawText ("Drag an effect from the list: between effects to add it, onto one to replace it. Drag a title to reorder or move between chains. Right-click an effect for more.",
+                    hintR, juce::Justification::centredLeft);
     }
-    void addMenu()
+    void tick() override { Page::tick(); layerCol.tools.repaint(); masterCol.tools.repaint(); }
+};
+
+//==============================================================================
+/** The layers, across the top of SYNTH, EFFECTS and EASY: up to four sounds side by side, each any kind of
+    synthesis. Click one to edit it, drag along its foot for its level, right-click for its source, its dice,
+    remove. "+" adds a layer (pick its engine). */
+class SynsmithEditor::LayerBar : public juce::Component, public juce::TooltipClient
+{
+public:
+    explicit LayerBar (SynsmithEditor& e) : ed (e) {}
+    juce::Rectangle<int> slot (int i) const
+    {
+        auto r = getLocalBounds().reduced (10, 4).withTrimmedLeft (70);
+        const int w = juce::jmin (230, (r.getWidth() - 3 * 8 - 46) / layers::maxLayers);
+        return { r.getX() + i * (w + 8), r.getY(), w, r.getHeight() };
+    }
+    juce::Rectangle<int> plusR (int n) const { auto s = slot (n); return s.withWidth (38); }
+    juce::Rectangle<int> levelR (int i) const { return slot (i).reduced (8, 0).removeFromBottom (9).translated (0, -4); }
+    juce::Rectangle<int> diceR (int i) const { return slot (i).removeFromRight (26).withTrimmedBottom (14).reduced (2, 3); }
+    int slotAt (juce::Point<int> p, int n) const { for (int i = 0; i < n; ++i) if (slot (i).contains (p)) return i; return -1; }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto v = layers::read (ed.engine());
+        const int n = (int) v.layers.size(), sel = juce::jlimit (0, juce::jmax (0, n - 1), ed.proc.selectedLayer);
+        g.setColour (col::muted);
+        g.setFont (Fonts::ui (10.0f, true));
+        g.drawText ("LAYERS", getLocalBounds().reduced (14, 0).removeFromLeft (64), juce::Justification::centredLeft);
+        const auto mouse = getMouseXYRelative();
+        for (int i = 0; i < n; ++i)
+        {
+            auto r = slot (i).toFloat();
+            const bool on = i == sel;
+            g.setColour (on ? keyAccent.withAlpha (0.16f) : (isMouseOver() && slot (i).contains (mouse) ? col::line2 : col::raised));
+            g.fillRoundedRectangle (r, 5.0f);
+            g.setColour (on ? keyAccent : col::line2);
+            g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, on ? 1.5f : 1.0f);
+            auto t = slot (i).reduced (8, 3).withTrimmedBottom (12);
+            g.setColour (on ? keyAccent : col::muted);
+            g.setFont (Fonts::ui (15.0f, true));
+            g.drawText (juce::String (i + 1), t.removeFromLeft (16), juce::Justification::centredLeft);
+            g.setColour (on ? col::bright : col::text);
+            g.setFont (Fonts::ui (12.0f, true));
+            g.drawFittedText (layers::sourceNameOf (v.layers[(size_t) i].source), t.withTrimmedRight (24), juce::Justification::centredLeft, 1);
+            const bool locked = ed.isLocked ("layer:" + juce::String (i));
+            icons::drawGlyphButton (g, diceR (i).toFloat(), icons::Dice, false, isMouseOver() && diceR (i).contains (mouse) && ! locked, false, col::warn, ! locked);
+            // the level
+            auto lr = levelR (i).toFloat();
+            const float lv = layers::level (v.layers[(size_t) i]);
+            g.setColour (col::lane);
+            g.fillRoundedRectangle (lr, 2.0f);
+            g.setColour (on ? keyAccent : keyAccent.withAlpha (0.6f));
+            g.fillRoundedRectangle (lr.withWidth (lr.getWidth() * lv), 2.0f);
+        }
+        if (n < layers::maxLayers)
+        {
+            auto p = plusR (n).toFloat();
+            g.setColour (isMouseOver() && plusR (n).contains (mouse) ? col::line2 : col::raised);
+            g.fillRoundedRectangle (p, 5.0f);
+            g.setColour (col::line2);
+            g.drawRoundedRectangle (p.reduced (0.5f), 5.0f, 1.0f);
+            g.setColour (col::text);
+            g.setFont (Fonts::ui (18.0f, true));
+            g.drawText ("+", p, juce::Justification::centred);
+        }
+    }
+    void mouseMove (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        auto v = layers::read (ed.engine());
+        const int n = (int) v.layers.size();
+        dragLevel = -1;
+        if (n < layers::maxLayers && plusR (n).contains (e.getPosition())) { addMenu (n); return; }
+        const int i = slotAt (e.getPosition(), n);
+        if (i < 0) return;
+        if (e.mods.isPopupMenu()) { layerMenu (i, n); return; }
+        if (diceR (i).contains (e.getPosition())) { if (! ed.isLocked ("layer:" + juce::String (i))) ed.rollLayer (i); return; }
+        if (levelR (i).expanded (0, 5).contains (e.getPosition()) && v.isSplit())
+        {
+            ed.engine().checkpoint();
+            dragLevel = i;
+            mouseDrag (e);
+        }
+        if (i != ed.proc.selectedLayer) ed.selectLayer (i);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragLevel < 0) return;
+        auto v = layers::read (ed.engine());
+        if (! juce::isPositiveAndBelow (dragLevel, (int) v.layers.size())) return;
+        const auto lr = levelR (dragLevel);
+        layers::setLevel (v.layers[(size_t) dragLevel], (float) (e.x - lr.getX()) / (float) juce::jmax (1, lr.getWidth()));
+        ed.engine().markDirty();
+        repaint();
+    }
+    void addMenu (int n)
     {
         juce::PopupMenu m;
-        std::vector<rig::NodeType> types;
-        for (auto& [group, list] : rig::builtInGroups())
-        {
-            juce::PopupMenu sub;
-            for (auto t : list)
+        m.addSectionHeader ("Layer " + juce::String (n + 1) + ": its synthesis");
+        juce::Component::SafePointer<LayerBar> safe (this);
+        for (auto& name : layers::sourceNames())
+            m.addItem (name, [safe, name]
             {
-                if (t == rig::NodeType::Tuner || t == rig::NodeType::Nam || t == rig::NodeType::Ir || t == rig::NodeType::Plugin
-                    || t == rig::NodeType::Send || t == rig::NodeType::Return) continue;
-                types.push_back (t);
-                sub.addItem ((int) types.size(), rig::builtInMenuName (t));
-            }
-            if (sub.getNumItems() > 0) m.addSubMenu (group, sub);
-        }
-        juce::Component::SafePointer<FxPage> safe (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addBtn), [safe, types] (int r)
-        {
-            if (safe == nullptr || r <= 0) return;
-            auto& eng = safe->ed.engine();
-            eng.checkpoint();
-            eng.insert (eng.createNode (types[(size_t) (r - 1)]), eng.getRoot(), -1);
-            safe->ed.rebuild();
-        });
+                if (safe == nullptr) return;
+                rig::Engine::UndoGroup group (safe->ed.engine());
+                const int at = layers::addLayer (safe->ed.engine(), name);
+                safe->ed.engine().markDirty();
+                if (at >= 0) safe->ed.selectLayer (at); else safe->ed.rebuild();
+            });
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (plusR (n))));
     }
-    void tick() override { Page::tick(); chainTools.repaint(); }
+    void layerMenu (int i, int n)
+    {
+        const auto v = layers::read (ed.engine());
+        const auto current = layers::sourceNameOf (v.layers[(size_t) i].source);
+        juce::Component::SafePointer<LayerBar> safe (this);
+        juce::PopupMenu m, src;
+        for (auto& name : layers::sourceNames())
+            src.addItem (name, true, name == current, [safe, i, name]
+            {
+                if (safe == nullptr) return;
+                safe->ed.engine().checkpoint();
+                layers::setSource (safe->ed.engine(), i, name);
+                safe->ed.engine().markDirty();
+                safe->ed.selectLayer (i);
+            });
+        m.addSectionHeader ("Layer " + juce::String (i + 1));
+        m.addSubMenu ("Synthesis", src);
+        const juce::String key = "layer:" + juce::String (i);
+        m.addItem ("Roll this layer", ! ed.isLocked (key), false, [safe, i] { if (safe != nullptr) safe->ed.rollLayer (i); });
+        m.addItem (ed.isLocked (key) ? "Unlock (the dice may change it)" : "Lock (the dice leave it alone)", [safe, key] { if (safe != nullptr) { safe->ed.toggleLock (key); safe->repaint(); } });
+        if (v.isSplit())
+        {
+            const float lv = layers::level (v.layers[(size_t) i]);
+            m.addItem (lv > 0.001f ? "Mute" : "Unmute", [safe, i, lv]
+            {
+                if (safe == nullptr) return;
+                auto v2 = layers::read (safe->ed.engine());
+                if (! juce::isPositiveAndBelow (i, (int) v2.layers.size())) return;
+                safe->ed.engine().checkpoint();
+                if (lv > 0.001f) { safe->muted[(size_t) i] = lv; layers::setLevel (v2.layers[(size_t) i], 0.0f); }
+                else layers::setLevel (v2.layers[(size_t) i], safe->muted[(size_t) i] > 0.0f ? safe->muted[(size_t) i] : 0.8f);
+                safe->ed.engine().markDirty();
+                safe->repaint();
+            });
+        }
+        m.addSeparator();
+        m.addItem ("Remove layer", n > 1, false, [safe, i]
+        {
+            if (safe == nullptr) return;
+            safe->ed.engine().checkpoint();
+            layers::removeLayer (safe->ed.engine(), i);
+            safe->ed.engine().markDirty();
+            safe->ed.selectLayer (juce::jmax (0, i - 1));
+        });
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (slot (i))));
+    }
+    juce::String getTooltip() override
+    {
+        const auto p = getMouseXYRelative();
+        const int n = (int) layers::read (ed.engine()).layers.size();
+        if (n < layers::maxLayers && plusR (n).contains (p)) return "Add a layer: any kind of synthesis, mixed with the others";
+        const int i = slotAt (p, n);
+        if (i < 0) return {};
+        if (diceR (i).contains (p)) return "Roll this layer: its sound and its own effects (right-click: lock)";
+        if (levelR (i).expanded (0, 5).contains (p)) return "This layer's level (drag)";
+        return "Click: edit this layer. Right-click: its synthesis, dice, mute, remove";
+    }
+    SynsmithEditor& ed;
+    int dragLevel = -1;
+    std::array<float, layers::maxLayers> muted {};
+};
+
+//==============================================================================
+namespace
+{
+/** A macro: relative, so it works on any patch. Turning it moves every target from where it was by the
+    same share of its range (in knob terms); double-click puts it (and them) back. */
+struct MacroDef
+{
+    const char* name;
+    const char* tip;
+    std::vector<std::pair<const char*, float>> sourceIds;   // on every layer's source
+    std::vector<std::pair<const char*, float>> fxIds;       // on effects (any chain)
+    int fxCategory = -1;                                    // only effects of this category (-1: any)
+};
+
+const std::array<MacroDef, 8>& macroDefs()
+{
+    static const std::array<MacroDef, 8> d { {
+        { "BRIGHT", "Every layer's filter opens (and its envelope with it)", { { "cutoff", 0.55f }, { "fenv", 0.15f } }, {} },
+        { "BITE", "Resonance on every layer's filter", { { "res", 0.6f } }, {} },
+        { "ATTACK", "Slower or snappier onsets, every layer", { { "attack", 0.6f }, { "matk", 0.4f } }, {} },
+        { "TAIL", "Longer or shorter releases, every layer", { { "release", 0.6f }, { "mrel", 0.4f }, { "decay", 0.3f } }, {} },
+        { "DIRT", "Filter drive on every layer, and the drive of every distortion", { { "fdrive", 0.7f } }, { { "drive", 0.45f }, { "gain", 0.35f } } , (int) rig::Category::Drive },
+        { "WIDTH", "Detune, unison spread and stereo width", { { "adet", 0.5f }, { "bdet", 0.5f }, { "detune", 0.5f }, { "awidth", 0.4f }, { "bwidth", 0.4f }, { "width", 0.4f }, { "spread", 0.4f } }, {} },
+        { "SPACE", "The mix of every delay and reverb", {}, { { "mix", 0.5f }, { "decay", 0.3f }, { "feedback", 0.25f } }, -2 },
+        { "MOTION", "Envelope 2 into the sound: wave position, engine knob 1, filter", { { "posenv", 0.5f }, { "envmorph", 0.5f }, { "fenv", 0.2f } }, { { "rate", 0.3f }, { "depth", 0.35f } }, (int) rig::Category::Modulation },
+    } };
+    return d;
+}
+
+struct MacroTarget { rig::Block* block; int param; float baseP; float depth; };
+
+std::vector<MacroTarget> macroTargets (rig::Engine& eng, const MacroDef& m)
+{
+    std::vector<MacroTarget> out;
+    auto add = [&out] (rig::Block& b, const char* id, float depth)
+    {
+        const int i = b.indexOf (id);
+        if (i < 0) return;
+        const auto& s = b.getSpecs()[(size_t) i];
+        if (s.isChoice() || s.toggle) return;
+        out.push_back ({ &b, i, s.toProportion (b.getBase (i)), depth });
+    };
+    visitBlocks (eng.getRoot(), [&] (rig::Node& n)
+    {
+        auto* b = dynamic_cast<rig::Block*> (&n);
+        if (b == nullptr) return;
+        if (dynamic_cast<rig::NoteBlock*> (b) != nullptr) { for (auto& [id, d] : m.sourceIds) add (*b, id, d); return; }
+        if (m.fxIds.empty()) return;
+        const auto cat = b->getCategory();
+        const bool fits = m.fxCategory == -1 || (m.fxCategory == -2 ? (cat == rig::Category::Delay || cat == rig::Category::Reverb) : (int) cat == m.fxCategory);
+        if (fits) for (auto& [id, d] : m.fxIds) add (*b, id, d);
+    });
+    return out;
+}
+}
+
+/** EASY: the whole sound on one page. The morph pad mixes the layers (a corner each), eight macros move the
+    patch as a whole, and the dice roll everything, the layers, the morph or the macros. */
+class SynsmithEditor::EasyPage : public SynsmithEditor::Page, public juce::TooltipClient
+{
+public:
+    explicit EasyPage (SynsmithEditor& e) : Page (e), macroTools (e, "macros")
+    {
+        for (auto* b : { &rollAll, &rollMorph, &rollMacros })
+        {
+            b->getProperties().set ("flat", true);
+            addAndMakeVisible (*b);
+        }
+        rollAll.onClick = [this] { ed.rollAll(); };
+        rollAll.setTooltip ("Roll everything that isn't locked (the BROWSE filter steers it)");
+        rollMorph.onClick = [this] { juce::Random r; setPuck (r.nextFloat(), r.nextFloat()); };
+        rollMorph.setTooltip ("A new place on the morph pad");
+        rollMacros.onClick = [this] { rollTheMacros(); };
+        rollMacros.setTooltip ("Turn every macro somewhere new");
+        addAndMakeVisible (macroTools);
+    }
+    void build() override
+    {
+        clearKnobs();
+        if (ed.proc.sound != lastSound) { lastSound = ed.proc.sound; values.fill (0.0f); }
+        resized();
+        repaint();
+    }
+    // the pad
+    juce::Rectangle<int> padR, macroR, layerInfoR;
+    std::array<juce::Rectangle<int>, 8> knobR;
+    juce::TextButton rollAll { "ROLL EVERYTHING" }, rollMorph { "ROLL MORPH" }, rollMacros { "ROLL MACROS" };
+    PanelTools macroTools;
+    std::array<float, 8> values {};
+    const void* lastSound = nullptr;
+    int dragging = -1;           // a macro, or 8: the puck
+    float grabValue = 0.0f;
+    std::vector<MacroTarget> grabbed;
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (14);
+        auto left = r.removeFromLeft (juce::jmin (r.getHeight(), r.getWidth() / 2));
+        auto foot = left.removeFromBottom (34);
+        rollMorph.setBounds (foot.removeFromLeft (120).reduced (0, 3));
+        padR = left.reduced (0, 6);
+        padR = padR.withSizeKeepingCentre (juce::jmin (padR.getWidth(), padR.getHeight()), juce::jmin (padR.getWidth(), padR.getHeight()));
+        r.removeFromLeft (18);
+        auto top = r.removeFromTop (40);
+        rollAll.setBounds (top.removeFromRight (170).reduced (0, 4));
+        macroR = r.removeFromTop (r.getHeight() * 64 / 100);
+        layerInfoR = r.withTrimmedTop (10);
+        auto mh = macroR.reduced (12, 10);
+        auto head = mh.removeFromTop (22);
+        macroTools.setBounds (head.removeFromRight (52).withSizeKeepingCentre (52, 24));
+        head.removeFromRight (6);
+        rollMacros.setBounds (head.removeFromRight (110));
+        const int cw = mh.getWidth() / 4, rh = mh.getHeight() / 2;
+        for (int i = 0; i < 8; ++i) knobR[(size_t) i] = { mh.getX() + (i % 4) * cw, mh.getY() + 4 + (i / 4) * rh, cw, rh - 4 };
+    }
+
+    juce::Point<float> puckPos() const { return { padR.getX() + ed.proc.morphX * padR.getWidth(), padR.getY() + ed.proc.morphY * padR.getHeight() }; }
+    void setPuck (float x, float y)
+    {
+        auto v = layers::read (ed.engine());
+        ed.proc.morphX = juce::jlimit (0.0f, 1.0f, x);
+        ed.proc.morphY = juce::jlimit (0.0f, 1.0f, y);
+        if (v.isSplit())
+        {
+            const auto lv = layers::morphLevels (ed.proc.morphX, ed.proc.morphY, (int) v.layers.size());
+            for (int i = 0; i < (int) v.layers.size(); ++i) layers::setLevel (v.layers[(size_t) i], lv[(size_t) i]);
+            ed.engine().markDirty();
+        }
+        repaint();
+        ed.repaintLayers();
+    }
+    void applyMacro (int i, float to)
+    {
+        to = juce::jlimit (-1.0f, 1.0f, to);
+        values[(size_t) i] = to;
+        const float delta = to - grabValue;
+        for (auto& t : grabbed)
+        {
+            const auto& s = t.block->getSpecs()[(size_t) t.param];
+            t.block->set (t.param, s.fromProportion (juce::jlimit (0.0f, 1.0f, t.baseP + delta * t.depth)));
+            t.block->touched();
+        }
+        ed.engine().markDirty();
+        repaint();
+    }
+    void grab (int i)
+    {
+        ed.engine().checkpoint();
+        grabbed = macroTargets (ed.engine(), macroDefs()[(size_t) i]);
+        grabValue = values[(size_t) i];
+    }
+    void rollTheMacros()
+    {
+        if (ed.isLocked ("macros")) return;
+        juce::Random r;
+        rig::Engine::UndoGroup group (ed.engine());
+        for (int i = 0; i < 8; ++i) { grab (i); applyMacro (i, r.nextFloat() * 1.4f - 0.7f); }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        dragging = -1;
+        if (padR.contains (e.getPosition())) { dragging = 8; ed.engine().checkpoint(); mouseDrag (e); return; }
+        for (int i = 0; i < 8; ++i)
+            if (knobR[(size_t) i].contains (e.getPosition()))
+            {
+                if (e.mods.isPopupMenu()) return;
+                dragging = i;
+                grab (i);
+                return;
+            }
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragging == 8) { setPuck ((float) (e.x - padR.getX()) / (float) padR.getWidth(), (float) (e.y - padR.getY()) / (float) padR.getHeight()); return; }
+        if (dragging >= 0)
+        {
+            const float speed = e.mods.isShiftDown() ? 0.0015f : 0.006f;
+            applyMacro (dragging, grabValue - (float) e.getDistanceFromDragStartY() * speed);
+        }
+    }
+    void mouseUp (const juce::MouseEvent&) override { dragging = -1; grabbed.clear(); }
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        if (padR.contains (e.getPosition())) { setPuck (0.5f, 0.5f); return; }
+        for (int i = 0; i < 8; ++i)
+            if (knobR[(size_t) i].contains (e.getPosition())) { grab (i); applyMacro (i, 0.0f); grabbed.clear(); }
+    }
+    juce::String getTooltip() override { return getTooltipFor (getMouseXYRelative()); }
+    juce::String getTooltipFor (juce::Point<int> p) const
+    {
+        for (int i = 0; i < 8; ++i) if (knobR[(size_t) i].contains (p)) return juce::String (macroDefs()[(size_t) i].tip) + "\nDrag up / down (Shift: fine), double-click: back";
+        return {};
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto v = layers::read (ed.engine());
+        const int n = (int) v.layers.size();
+        // the pad
+        card (g, padR.toFloat().expanded (6.0f));
+        auto pf = padR.toFloat();
+        g.setColour (col::lane);
+        g.fillRoundedRectangle (pf, 6.0f);
+        g.setColour (col::line2);
+        for (int k = 1; k < 4; ++k)
+        {
+            g.drawHorizontalLine (juce::roundToInt (pf.getY() + pf.getHeight() * (float) k / 4.0f), pf.getX(), pf.getRight());
+            g.drawVerticalLine (juce::roundToInt (pf.getX() + pf.getWidth() * (float) k / 4.0f), pf.getY(), pf.getBottom());
+        }
+        const juce::Point<float> corners[4] { pf.getTopLeft(), pf.getTopRight(), pf.getBottomLeft(), pf.getBottomRight() };
+        const juce::Justification just[4] { juce::Justification::topLeft, juce::Justification::topRight, juce::Justification::bottomLeft, juce::Justification::bottomRight };
+        if (n > 1)
+        {
+            const auto lv = layers::morphLevels (ed.proc.morphX, ed.proc.morphY, n);
+            for (int c = 0; c < 4; ++c)
+            {
+                const int li = c % n;
+                g.setColour (keyAccent.withAlpha (0.10f + 0.5f * lv[(size_t) li]));
+                g.fillEllipse (juce::Rectangle<float> (26.0f, 26.0f).withCentre (corners[c]).reduced (4.0f));
+                g.setColour (col::text);
+                g.setFont (Fonts::ui (11.5f, true));
+                g.drawText (juce::String (li + 1) + "  " + layers::sourceNameOf (v.layers[(size_t) li].source), pf.reduced (14.0f, 10.0f), just[c]);
+            }
+            const auto pp = puckPos();
+            g.setColour (keyAccent.withAlpha (0.25f));
+            g.fillEllipse (juce::Rectangle<float> (44.0f, 44.0f).withCentre (pp));
+            g.setColour (keyAccent);
+            g.fillEllipse (juce::Rectangle<float> (18.0f, 18.0f).withCentre (pp));
+            g.setColour (col::bright);
+            g.drawEllipse (juce::Rectangle<float> (18.0f, 18.0f).withCentre (pp), 1.5f);
+        }
+        else
+        {
+            g.setColour (col::muted);
+            g.setFont (Fonts::ui (13.0f));
+            g.drawFittedText ("THE MORPH PAD\n\nAdd a layer (the + above) and drag here to blend between them:\na corner each, every layer in the middle.",
+                              padR.reduced (30), juce::Justification::centred, 6);
+        }
+        // the macros
+        card (g, macroR.toFloat(), "MACROS", keyAccent);
+        for (int i = 0; i < 8; ++i)
+        {
+            auto kr = knobR[(size_t) i];
+            auto label = kr.removeFromBottom (18);
+            const float ds = juce::jmin (96.0f, (float) kr.getWidth() - 10.0f, (float) kr.getHeight() - 10.0f);
+            auto dial = kr.toFloat().withSizeKeepingCentre (ds, ds);
+            const float a0 = juce::MathConstants<float>::pi * 1.25f, a1 = juce::MathConstants<float>::pi * 2.75f, mid = (a0 + a1) * 0.5f;
+            const float at = mid + values[(size_t) i] * (a1 - a0) * 0.5f;
+            juce::Path track; track.addCentredArc (dial.getCentreX(), dial.getCentreY(), dial.getWidth() * 0.5f, dial.getHeight() * 0.5f, 0.0f, a0, a1, true);
+            g.setColour (col::line2);
+            g.strokePath (track, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            juce::Path val; val.addCentredArc (dial.getCentreX(), dial.getCentreY(), dial.getWidth() * 0.5f, dial.getHeight() * 0.5f, 0.0f, juce::jmin (mid, at), juce::jmax (mid, at), true);
+            g.setColour (dragging == i ? keyAccent.brighter (0.25f) : keyAccent);
+            g.strokePath (val, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            const auto tip = dial.getCentre().getPointOnCircumference (dial.getWidth() * 0.5f - 8.0f, at);
+            const auto tail = dial.getCentre().getPointOnCircumference (dial.getWidth() * 0.5f - 20.0f, at);
+            g.setColour (col::bright);
+            g.drawLine ({ tail, tip }, 2.5f);
+            g.setColour (col::text);
+            g.setFont (Fonts::ui (11.0f, true));
+            g.drawText (macroDefs()[(size_t) i].name, label, juce::Justification::centred);
+            if (std::abs (values[(size_t) i]) > 0.005f)
+            {
+                g.setColour (col::muted);
+                g.setFont (Fonts::ui (10.0f));
+                g.drawText ((values[(size_t) i] > 0 ? "+" : "") + juce::String (juce::roundToInt (values[(size_t) i] * 100.0f)), dial.toNearestInt(), juce::Justification::centred);
+            }
+        }
+        // what's playing
+        card (g, layerInfoR.toFloat(), "THE SOUND");
+        auto in = layerInfoR.reduced (12, 8).withTrimmedTop (22);
+        g.setFont (Fonts::ui (12.0f));
+        for (int i = 0; i < n; ++i)
+        {
+            auto row = in.removeFromTop (20);
+            g.setColour (i == ed.proc.selectedLayer ? keyAccent : col::text);
+            juce::String fx;
+            for (auto* b : v.layers[(size_t) i].fx) fx << (fx.isEmpty() ? "" : " > ") << b->getName();
+            g.drawFittedText (juce::String (i + 1) + "   " + layers::sourceNameOf (v.layers[(size_t) i].source) + (fx.isNotEmpty() ? "   >  " + fx : juce::String()), row, juce::Justification::centredLeft, 1);
+        }
+        juce::String master;
+        for (auto* b : v.master) master << (master.isEmpty() ? "" : " > ") << b->getName();
+        g.setColour (col::muted);
+        g.drawFittedText ("Master:  " + (master.isNotEmpty() ? master : juce::String ("(no effects)")), in.removeFromTop (20), juce::Justification::centredLeft, 1);
+    }
+    void tick() override { Page::tick(); macroTools.repaint(); }
 };
 
 //==============================================================================
@@ -2017,7 +2859,7 @@ SynsmithEditor::SynsmithEditor (SynsmithProcessor& p) : juce::AudioProcessorEdit
     nextBtn.setTooltip ("The next patch (in the browser's filter)");
     prevBtn.onClick = [this] { step (-1); };
     nextBtn.onClick = [this] { step (1); };
-    const char* names[] = { "SYNTH", "EFFECTS", "MOD", "BROWSE" };
+    const char* names[] = { "SYNTH", "EFFECTS", "MOD", "BROWSE", "EASY" };
     for (int i = 0; i < numPages; ++i)
     {
         tabs[(size_t) i].setButtonText (names[i]);
@@ -2035,13 +2877,16 @@ SynsmithEditor::SynsmithEditor (SynsmithProcessor& p) : juce::AudioProcessorEdit
     pages[1] = std::make_unique<FxPage> (*this);
     pages[2] = std::make_unique<ModPage> (*this);
     pages[3] = std::make_unique<BrowsePage> (*this);
+    pages[4] = std::make_unique<EasyPage> (*this);
     for (auto& pg : pages) addChildComponent (*pg);
+    layerBar = std::make_unique<LayerBar> (*this);
+    addChildComponent (*layerBar);
     engine().mods.watching = true;
     setSize (1180, 720);
     setResizable (true, true);
     setResizeLimits (980, 620, 2400, 1600);
     rebuild();
-    showPage (0);
+    showPage (4);
     engine().addListener (this);
     startTimerHz (30);
 }
@@ -2054,6 +2899,9 @@ SynsmithEditor::~SynsmithEditor()
 
 rig::Block* SynsmithEditor::source()
 {
+    // the selected layer's
+    if (const auto v = layers::read (engine()); ! v.layers.empty())
+        return v.layers[(size_t) juce::jlimit (0, (int) v.layers.size() - 1, proc.selectedLayer)].source;
     rig::Block* syn = nullptr, *smp = nullptr;
     visitBlocks (engine().getRoot(), [&] (rig::Node& n)
     {
@@ -2084,6 +2932,8 @@ juce::String SynsmithEditor::graphSignature()
 void SynsmithEditor::rebuild()
 {
     signature = graphSignature();
+    proc.selectedLayer = juce::jlimit (0, juce::jmax (0, (int) layers::read (engine()).layers.size() - 1), proc.selectedLayer);
+    if (layerBar != nullptr) layerBar->repaint();
     for (auto& pg : pages) pg->build();
     soundBox.setSelectedId (proc.sound != nullptr ? proc.sound->getIndex() + 1 : 1, juce::dontSendNotification);
     repaint();
@@ -2130,6 +2980,43 @@ void SynsmithEditor::timerCallback()
         showPage (page);
     }
     pages[page]->tick();
+    if (layerBar != nullptr && layerBar->isVisible() && ++barTicks % 3 == 0) layerBar->repaint();
+}
+
+void SynsmithEditor::selectLayer (int i)
+{
+    proc.selectedLayer = juce::jmax (0, i);
+    rebuild();
+}
+
+void SynsmithEditor::repaintLayers() { if (layerBar != nullptr) layerBar->repaint(); }
+
+void SynsmithEditor::rollLayerKeys (int i, juce::Random& rng)
+{
+    const auto v = layers::read (engine());
+    if (! juce::isPositiveAndBelow (i, (int) v.layers.size())) return;
+    proc.selectedLayer = i;
+    auto* src = v.layers[(size_t) i].source;
+    juce::StringArray keys;
+    if (dynamic_cast<rig::SynthBlock*> (src) != nullptr) keys.addArray ({ "oscA", "oscB", "filter", "amp", "env2", "master" });
+    else if (dynamic_cast<rig::EngineBlock*> (src) != nullptr) keys.addArray ({ "engine", "filter", "amp", "env2", "master" });
+    else keys.add ("source");
+    // its own effects: a new chain where it has one (now and then, one where it hasn't)
+    if (v.isSplit() && (! v.layers[(size_t) i].fx.empty() || rng.nextFloat() < 0.3f)) keys.add ("fxchain:" + juce::String (i));
+    for (auto& k : keys) if (! isLocked (k)) syndice::rollPanel (proc, k, rng);
+}
+
+void SynsmithEditor::rollLayer (int i)
+{
+    juce::Random rng;
+    const int keep = proc.selectedLayer;
+    {
+        rig::Engine::UndoGroup group (engine());
+        rollLayerKeys (i, rng);
+    }
+    proc.selectedLayer = keep;
+    engine().markDirty();
+    rebuild();
 }
 
 void SynsmithEditor::paint (juce::Graphics& g)
@@ -2175,15 +3062,21 @@ void SynsmithEditor::resized()
     randomBtn.setBounds (h.removeFromRight (34).withSizeKeepingCentre (30, 28));
     h.removeFromRight (12);
     diceNote = h.removeFromRight (juce::jmin (220, juce::jmax (0, h.getWidth() - 450)));
-    auto t = h.withSizeKeepingCentre (4 * 100, h.getHeight());
-    // BROWSE first, then the three sound pages
-    tabs[3].setBounds (t.removeFromLeft (100));
-    for (int k = 0; k < 3; ++k) tabs[(size_t) k].setBounds (t.removeFromLeft (100));
+    auto t = h.withSizeKeepingCentre (5 * 92, h.getHeight());
+    // BROWSE first, then EASY, then the detail pages
+    for (int k : { 3, 4, 0, 1, 2 }) tabs[(size_t) k].setBounds (t.removeFromLeft (92));
+    const bool bar = page == 0 || page == 1 || page == 4;
+    if (layerBar != nullptr)
+    {
+        layerBar->setVisible (bar);
+        if (bar) layerBar->setBounds (r.removeFromTop (50).withTrimmedTop (6));
+    }
     for (auto& pg : pages) pg->setBounds (r);
 }
 
 void SynsmithEditor::rollPanel (const juce::String& key)
 {
+    if (key == "macros") { if (auto* e = dynamic_cast<EasyPage*> (pages[4].get())) e->rollTheMacros(); return; }
     juce::Random rng;
     syndice::rollPanel (proc, key, rng);
     repaint();
@@ -2192,7 +3085,20 @@ void SynsmithEditor::rollPanel (const juce::String& key)
 void SynsmithEditor::rollAll()
 {
     juce::Random rng;
-    syndice::rollAll (proc, rng);
+    const auto v = layers::read (engine());
+    if (v.layers.size() > 1)
+    {
+        // layers: each unlocked layer rolls (its sound, its effects), then the master chain
+        const int keep = proc.selectedLayer;
+        {
+            rig::Engine::UndoGroup group (engine());
+            for (int i = 0; i < (int) v.layers.size(); ++i) if (! isLocked ("layer:" + juce::String (i))) rollLayerKeys (i, rng);
+            if (! isLocked ("fxchain")) syndice::rollPanel (proc, "fxchain", rng);
+        }
+        proc.selectedLayer = keep;
+        engine().markDirty();
+    }
+    else syndice::rollAll (proc, rng);
     rebuild();
 }
 
