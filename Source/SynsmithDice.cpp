@@ -157,7 +157,10 @@ void rollEffect (rig::Engine& e, rig::Block& b, juce::Random& rng)
     {
         b.randomise (rng, 1.0f);
         if (mix >= 0 && (c == rig::Category::Delay || c == rig::Category::Reverb)) b.set (mix, somewhere (rng, 12, 38));
-        if (b.getType() != rig::NodeType::Motion || lets (e, b) > 0.12) break;
+        if (b.getType() == rig::NodeType::Delay) { static const int notes[] { 3, 5, 6, 7, 8, 8, 9, 10, 10, 11, 13 }; b.set (b.indexOf ("note"), (float) notes[rng.nextInt ((int) std::size (notes))]); }
+        // (a flanger or phaser near runaway rings like a siren on whichever note it finds)
+        if (const int fb = b.indexOf ("feedback"); fb >= 0 && c == rig::Category::Modulation) b.set (fb, juce::jlimit (-65.0f, 65.0f, b.getBase (fb)));
+        if (const double g = lets (e, b); g > 0.12 && g < 1.8) break;
     }
     b.touched();
 }

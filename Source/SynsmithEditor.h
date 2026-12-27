@@ -73,7 +73,22 @@ private:
     juce::OwnedArray<Tab> tabs;
     std::unique_ptr<ui::Tools> everything;
     std::unique_ptr<ui::Shelf> shelf;
-    juce::TooltipWindow tips { this, 600 };
+    /** Help, when it is on. */
+    struct Tips : juce::TooltipWindow { using juce::TooltipWindow::TooltipWindow; juce::String getTipFor (juce::Component& c) override { return SynsmithProcessor::tipsOn() ? juce::TooltipWindow::getTipFor (c) : juce::String(); } } tips { this, 600 };
+    /** The tempo: drag it, or double-click and type. In a song it is the song's. */
+    struct Tempo : juce::Component, juce::SettableTooltipClient
+    {
+        explicit Tempo (SynsmithEditor& e) : ed (e) { setMouseCursor (juce::MouseCursor::UpDownResizeCursor); }
+        SynsmithEditor& ed; double start = 120, shown = 0; std::unique_ptr<juce::TextEditor> box;
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override { start = ed.proc.tempo(); }
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseDoubleClick (const juce::MouseEvent&) override;
+        void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { if (! ed.proc.hasHostTempo()) ed.proc.setTempo (std::round (ed.proc.tempo()) + (w.deltaY > 0 ? 1 : -1)); repaint(); }
+    } tempo { *this };
+    ui::Press tap { "Tap" }, helpBtn { "?" };
+    std::vector<double> taps;
+    void parentHierarchyChanged() override;
 };
 
 /** Picks the editor for a SynsmithProcessor (the app installs it; the engine tests have none). */

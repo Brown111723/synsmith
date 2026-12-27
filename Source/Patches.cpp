@@ -3,7 +3,8 @@
 // Synsmith's sounds. Few, and each made to do something nothing else here does. (Format: see Library.h.)
 namespace ts::library
 {
-std::vector<Patch> morePatches();      // Patches2.cpp
+std::vector<Patch> morePatches();           // Patches2.cpp
+std::vector<Patch> stillMorePatches();      // Patches3.cpp
 
 const std::vector<Patch>& patches()
 {
@@ -80,7 +81,7 @@ const std::vector<Patch>& patches()
       { "object=Ice bowls;env=Long ring;release=3000;ring=3;level=-6;width=170 ~ cloud:mix=95,size=70,scatter=100",
         "object=Rattling links;material=60;tune=12;env=Long ring;level=-14;low=1200;width=180 ~ cloud:mix=95,size=45,scatter=100,pitch=12",
         "wave=Digital/Granular Grit;pos=10;pathd=90;patht=17;pathm=Back;tune=-12;env=Slow tide;cutoff=1100;level=-14 ~ cloud:mix=60,size=120,scatter=60" },
-      "delay:mode=Ping-Pong,time=430,feedback=46,mix=20|reverb:type=Hall,decay=6,mix=30,damping=26", "lfo3:shape=S&H,sync=1/8>L1.cloud.pitch=.13|path1:time=36>L1.cloud.size=.35,L2.cloud.size=.3|chaos:speed=.7>L1.morph=.3,L2.pan=.4", "" },
+      "delay:mode=Ping-Pong,note=1/8D,feedback=46,mix=20|reverb:type=Hall,decay=6,mix=30,damping=26", "lfo3:shape=S&H,sync=1/8>L1.cloud.pitch=.13|path1:time=36>L1.cloud.size=.35,L2.cloud.size=.3|chaos:speed=.7>L1.morph=.3,L2.pan=.4", "" },
     { "Undertow", EVO, "Two low waves pulling against each other. The third layer is what they do to each other.", "evolving,low,phase,dark,tension",
       { "wave=Dark/Velvet Dusk;pos=10;pathd=70;patht=21;pathm=Back;tune=-12;unison=3;detune=14;env=Slow tide;attack=900;cutoff=1400;level=-7",
         "wave=Dark/Hollow Odd;pos=40;pathd=-30;patht=29;pathm=Back;tune=-5;env=Slow tide;modby=Layer 1;modamt=42;cutoff=1900;level=-10",
@@ -90,7 +91,7 @@ const std::vector<Patch>& patches()
       { "wave=Digital/Spectral Scan;pos=0;pathd=100;patht=9;pathm=Loop;env=Let it hang;attack=400;beat=Slow breath;rrate=1/1;rdepth=80;ftype=Phaser;cutoff=900;res=55;level=-9",
         "object=Struck pipe;tune=-12;env=Long ring;ring=9;level=-7",
         "wave=Vocal/Whisper Air;pos=30;noise=20;env=Fog bank;ftype=Band;cutoff=1500;res=40;level=-16;width=170" },
-      "delay:mode=Tape,time=750,feedback=58,mix=26,highcut=2600|reverb:type=Hall,decay=8,mix=30,damping=60", "steps:sync=1/4,glide=0,values=.1 .1 .7 .1 .4 .1 .1 .9 .1 .3 .1 .6>L1.cutoff=.4,L1.harm=.25|chaos:speed=.2>L3.cutoff=.35,L3.pan=.5", "" },
+      "delay:mode=Tape,note=1/4D,feedback=58,mix=26,highcut=2600|reverb:type=Hall,decay=8,mix=30,damping=60", "steps:sync=1/4,glide=0,values=.1 .1 .7 .1 .4 .1 .1 .9 .1 .3 .1 .6>L1.cutoff=.4,L1.harm=.25|chaos:speed=.2>L3.cutoff=.35,L3.pan=.5", "" },
 
     //------------------------------------------------------------------ drones and soundscapes
     { "Spice Desert", DRN, "Heat, distance, and a very large thing moving under the sand.", "drone,cinematic,desert,huge,throat",
@@ -133,10 +134,10 @@ const std::vector<Patch>& patches()
         "object=War drum;exciter=Bow;force=36;ring=9;env=Slow tide;level=-14;low=90;high=1200" },
       "reverb:type=Hall,decay=4,mix=18,damping=62", "path1:time=28>L1.fold=.25,L1.cutoff=.1|chaos:speed=.2>L3.place=.4", "" },
     { "Ghost Of A String Section", "Strings", "Forty players, none of them still here.", "strings,ghostly,cinematic,melancholy,bowed",
-      { "object=Bowed cable;morph=20;size=36;material=74;force=48;rough=30;env=Bowed;attack=520;release=1700;level=-7;width=140",
-        "object=Bowed cable;morph=8;size=20;tune=12;force=36;rough=36;env=Bowed;attack=900;release=1900;level=-14;pan=-24",
+      { "object=Bowed cable;morph=20;size=36;material=74;force=62;rough=32;env=Bowed;attack=520;release=1700;level=-7;width=140",
+        "object=Bowed cable;morph=8;size=20;tune=12;force=52;rough=40;env=Bowed;attack=900;release=1900;level=-14;pan=-24",
         "wave=Dark/Reed Stack;pos=40;pathd=30;patht=12;pathm=Back;unison=6;detune=30;env=Slow tide;attack=900;cutoff=1900;level=-12" },
-      "reverb:type=Hall,decay=5.5,mix=30,damping=40", "lfo1:shape=Sine,rate=5.1>L1.tune=.0016,L2.tune=.002|path2:time=18>L1.force=.2,L2.force=.22|random:>L1.place=.1", "" },
+      "reverb:type=Hall,decay=5.5,mix=30,damping=40", "lfo1:shape=Sine,rate=5.1>L1.tune=.0016,L2.tune=.002|path2:time=18>L1.force=.12,L2.force=.12|random:>L1.place=.04", "" },
     { "Phosphorescence", PAD, "Pale light moving under dark water.", "pad,glass,bright,fragile,shimmer",
       { "wave=Metal/Glass Partial;pos=10;pathb=40;pathc=20;pathd=70;patht=14;pathm=Back;unison=6;detune=18;env=Slow tide;attack=1100;cutoff=5200;level=-9",
         "object=Ice bowls;exciter=Bow;tune=12;force=26;env=Dawn;attack=2400;level=-13;width=160",
@@ -185,12 +186,12 @@ const std::vector<Patch>& patches()
       { "wave=Digital/PD Saw Pulse;pos=20;pathd=50;patht=8;pathm=Back;tune=-12;env=Machine;beat=Heartbeat;ftype=Ladder;cutoff=864;res=40;fdrive=50;level=-5",
         "object=War drum;exciter=Layer;modby=Layer 1;modamt=80;tune=-12;env=Machine;beat=Heartbeat;level=-7",
         "wave=Digital/Static Bloom;noise=30;env=Machine;beat=Flutter;rrate=1/16;ftype=Band;cutoff=5400;res=40;level=-19;low=1200;width=170" },
-      "delay:mode=Tape,time=375,feedback=34,mix=14|punish:amount=26,drive=44", "lfo1:shape=Sine,sync=1/2>L1.cutoff=.2|path1:sync=16 bars>L1.res=.3,L1.harm=.35,L3.cutoff=.3", "" },
+      "delay:mode=Tape,note=1/8D,feedback=34,mix=14|punish:amount=26,drive=44", "lfo1:shape=Sine,sync=1/2>L1.cutoff=.2|path1:sync=16 bars>L1.res=.3,L1.harm=.35,L3.cutoff=.3", "" },
     { "Fear The Sequence", MCH, "Sixteen steps of filtered steel. Hold a low note and walk forward.", "rhythmic,sequence,aggressive,metal,electric",
       { "wave=Aggressive/Sync Saw Sweep;pos=20;tune=-12;unison=3;detune=14;env=Machine;beat=Engine;ftype=LP 24;cutoff=1152;res=44;fdrive=52;fenv=0;level=-5",
         "object=Struck pipe;exciter=Layer;modby=Layer 1;modamt=66;ring=2.5;env=Machine;beat=Engine;rrate=1/8.;level=-9;low=200;width=140",
         "wave=Dark/Sub Octaves;tune=-24;env=Machine;beat=Tank tread;rrate=1/8;cutoff=170;level=-11;high=140" },
-      "delay:mode=Ping-Pong,time=281,feedback=30,mix=14|punish:amount=30,drive=48", "steps:sync=1/16,glide=10,values=.9 .1 .4 .1 .7 .2 1 .1 .3 .8 .1 .5 .2 1 .3 .6>L1.cutoff=.5,L1.pos=.4|path1:sync=8 bars>L1.res=.2,L2.modamt=.25,L1.fold=.3", "" },
+      "delay:mode=Ping-Pong,note=1/8,feedback=30,mix=14|punish:amount=30,drive=48", "steps:sync=1/16,glide=10,values=.9 .1 .4 .1 .7 .2 1 .1 .3 .8 .1 .5 .2 1 .3 .6>L1.cutoff=.5,L1.pos=.4|path1:sync=8 bars>L1.res=.2,L2.modamt=.25,L1.fold=.3", "" },
     { "Clockwork Lungs", MCH, "Bellows and escapements. It breathes in triplets.", "rhythmic,breath,mechanical,odd,organic",
       { "object=Iron flue;env=Machine;beat=Triplet gate;rough=60;level=-7",
         "object=Bone marimba;exciter=Layer;modby=Layer 1;modamt=70;env=Machine;beat=Triplet gate;ring=2;level=-9",
@@ -230,17 +231,17 @@ const std::vector<Patch>& patches()
       { "wave=Aggressive/Sync Lead Hard;pos=30;pathd=40;patht=.8;unison=4;detune=20;env=Slab;ftype=LP 24;cutoff=2600;res=24;fdrive=44;fenv=25;fenvelope=Yawn;vmode=Legato;glide=110;level=-6",
         "object=Bowed cable;force=78;rough=64;env=Bowed;attack=60;vmode=Legato;glide=110;level=-9;chaos=40",
         "wave=Vocal/Siren Eh Ee;pos=40;tune=12;env=Slab;vmode=Legato;glide=110;ftype=Vowel E;cutoff=1100;res=40;level=-15" },
-      "punish:amount=24,drive=44|delay:mode=Tape,time=400,feedback=32,mix=18|reverb:type=Plate,decay=2.5,mix=16", "lfo1:shape=Sine,rate=5.4,depth=0>L1.tune=.006,L2.tune=.006|wheel:>lfo1.depth=1,L1.cutoff=.2|pressure:>L1.fold=.5,L2.chaos=.4", "" },
+      "punish:amount=24,drive=44|delay:mode=Tape,note=1/8D,feedback=32,mix=18|reverb:type=Plate,decay=2.5,mix=16", "lfo1:shape=Sine,rate=5.4,depth=0>L1.tune=.006,L2.tune=.006|wheel:>lfo1.depth=1,L1.cutoff=.2|pressure:>L1.fold=.5,L2.chaos=.4", "" },
     { "Lament In Wire", LEA, "A solo voice bowed out of fence wire.", "lead,bowed,string,melancholy,expressive",
       { "object=Bowed cable;morph=14;size=30;force=58;rough=30;env=Bowed;attack=130;release=900;vmode=Legato;glide=70;level=-4;body=60",
         "object=Bowed cable;morph=4;size=14;tune=12;force=34;env=Bowed;attack=340;release=900;vmode=Legato;glide=70;level=-15",
         "wave=Dark/Mourning Bell Harm;tune=-12;env=Slow tide;attack=700;release=1600;cutoff=900;level=-14" },
-      "delay:mode=Tape,time=520,feedback=30,mix=14|reverb:type=Hall,decay=4,mix=26", "lfo1:shape=Sine,rate=5.2,depth=35>L1.tune=.0028,L1.force=.06|wheel:>lfo1.depth=.6,L1.force=.25|chaos:speed=.8>L1.place=.12", "" },
+      "delay:mode=Tape,note=1/4,feedback=30,mix=14|reverb:type=Hall,decay=4,mix=26", "lfo1:shape=Sine,rate=5.2,depth=35>L1.tune=.0028,L1.force=.06|wheel:>lfo1.depth=.6,L1.force=.25|chaos:speed=.8>L1.place=.12", "" },
     { "Possessed Radio", LEA, "Two stations, one of them not on the dial.", "lead,digital,vocal,distorted,uneasy",
       { "wave=Vocal/Robot Vowels;pos=20;patha=0;pathb=60;pathc=-10;pathd=50;patht=2.2;pathm=Loop;env=Slab;ftype=Band 24;cutoff=1400;res=34;fdrive=60;vmode=Mono;glide=60;level=-7",
         "wave=Vocal/Demon Vox;pos=40;env=Slab;tune=-12;modby=Layer 1;modamt=46;ftype=Vowel I;cutoff=900;res=40;vmode=Mono;glide=60;level=-9",
         "wave=Digital/Static Bloom;noise=40;env=Machine;beat=Flutter;rrate=1/16T;ftype=HP 12;cutoff=2400;level=-22;width=170" },
-      "crusher:bits=9,down=3,mix=40|delay:mode=Digital,time=310,feedback=40,mix=18", "lfo3:shape=S&H,sync=1/8>L1.harm=.35,L2.modamt=.3|chaos:speed=1>L1.cutoff=.2,L1.tune=.003", "" },
+      "crusher:bits=9,down=3,mix=40|delay:mode=Digital,note=1/4T,feedback=40,mix=18", "lfo3:shape=S&H,sync=1/8>L1.harm=.35,L2.modamt=.3|chaos:speed=1>L1.cutoff=.2,L1.tune=.003", "" },
     { "Cathedral Mouth", LEA, "One enormous voice. It does not need words.", "voice,vocal,huge,sacred,cinematic",
       { "object=Giant's throat;size=58;force=52;rough=26;chaos=26;env=Bowed;attack=260;release=1500;level=-5",
         "wave=Vocal/Chant Oh Ah;pos=20;pathb=40;pathd=70;patht=4;unison=5;detune=20;env=Bowed;attack=380;release=1500;cutoff=2600;level=-9",
@@ -257,7 +258,7 @@ const std::vector<Patch>& patches()
       { "object=Glass plate;tune=12;env=Long ring;ring=5;velocity=80;level=-6",
         "object=Bone marimba;env=Hammer;decay=700;level=-10",
         "object=Bowed gong;tune=-12;force=24;env=Slow tide;level=-20;high=1800" },
-      "delay:mode=Dual,time=620,feedback=34,mix=16|reverb:type=Hall,decay=5,mix=28,damping=48", "random:>L1.place=.3,L1.tune=.0016,L1.pan=.25|velocity:>L1.force=.3", "" },
+      "delay:mode=Dual,note=1/4D,feedback=34,mix=16|reverb:type=Hall,decay=5,mix=28,damping=48", "random:>L1.place=.3,L1.tune=.0016,L1.pan=.25|velocity:>L1.force=.3", "" },
     { "Hammered Rebar", KEY, "Somewhere between a dulcimer and a building site.", "keys,metal,plucked,industrial,rhythmic",
       { "wave=Metal/Tuned Rebar;pos=70;pathb=-30;pathd=-60;patht=1.4;env=Hammer;decay=1600;release=500;cutoff=5200;fenv=30;fenvelope=Pluck;punch=40;level=-7",
         "object=Struck pipe;ring=4;env=Anvil;decay=1800;level=-8",
@@ -267,13 +268,17 @@ const std::vector<Patch>& patches()
       { "wave=Dark/Low Resonance;pos=40;pathd=-30;patht=.6;unison=3;detune=16;env=Hammer;decay=700;release=350;ftype=Ladder;cutoff=500;res=28;fenv=62;fenvelope=Pluck;punch=30;level=-5",
         "object=Gut and bone;env=Anvil;level=-9",
         "wave=Metal/Glass Partial;tune=12;env=Needle;decay=260;level=-18 ~ cloud:mix=60,size=160,scatter=70" },
-      "delay:mode=Ping-Pong,time=375,feedback=38,mix=20|reverb:type=Hall,decay=3,mix=18", "lfo2:shape=Drift,rate=.4>L1.tune=.003,L1.cutoff=.08|random:>L1.pos=.2", "" },
+      "delay:mode=Ping-Pong,note=1/8D,feedback=38,mix=20|reverb:type=Hall,decay=3,mix=18", "lfo2:shape=Drift,rate=.4>L1.tune=.003,L1.cutoff=.08|random:>L1.pos=.2", "" },
     };
     // all of it, a kind at a time
     static const std::vector<Patch> all = []
     {
         std::vector<Patch> in (first), out; for (auto& x : morePatches()) in.push_back (x);
-        for (auto* c : { "Impossible instruments", "Evolving textures", "Drones and soundscapes", "Dark pads", "Strings", "Bass and weight", "Loops and beats", "Rhythmic machines", "Impacts and hits", "Leads and voices", "Keys and plucks" })
+        for (auto& x : stillMorePatches()) in.push_back (x);
+        // nothing on it at all: one saw, straight through
+        in.push_back ({ "Init", "Init", "A plain saw wave. Everything else is at nothing: start here.", "init,simple",
+            { "wave=Basic shapes/Basic Shapes;pos=66.7;unison=1;detune=0;spread=0;noise=0;attack=1;decay=500;sustain=100;release=20;velocity=0;punch=0;curve=0;pan=0;width=100;ftype=Off;cutoff=20000;res=0;fdrive=0;fenv=0;keytrack=0;tune=0;drift=0;glide=0;level=-9" }, "", "", "" });
+        for (auto* c : { "Impossible instruments", "Evolving textures", "Drones and soundscapes", "Dark pads", "Strings", "Bass and weight", "Loops and beats", "Rhythmic machines", "Impacts and hits", "Leads and voices", "Keys and plucks", "Init" })
             for (auto& x : in) if (juce::String (x.category) == c) out.push_back (x);
         return out;
     }();

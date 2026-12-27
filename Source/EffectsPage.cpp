@@ -161,8 +161,8 @@ public:
 };
 }
 
-/** The effects: the list of every effect on the left; the selected layer's own chain; the master chain (every
-    layer goes through it). Drag from the list to add (onto an effect: replace it), drag a panel's title to
+/** The effects: the selected layer's own chain; the master chain (every
+    layer goes through it); the list of every effect on the right. Drag from the list to add (onto an effect: replace it), drag a panel's title to
     reorder or move it between the chains, right-click a panel for replace / bypass / dice / move / remove. */
 class FxPage : public Page
 {
@@ -467,8 +467,8 @@ public:
         auto r = getLocalBounds().reduced (14, 0).withTrimmedBottom (14);
         hintR = r.removeFromBottom (22);
         r.removeFromBottom (4);
-        browser.setBounds (r.removeFromLeft (200));
-        r.removeFromLeft (10);
+        browser.setBounds (r.removeFromRight (200));
+        r.removeFromRight (10);
         const int w = (r.getWidth() - 10) / 2;
         layerCol.setBounds (r.removeFromLeft (w));
         r.removeFromLeft (10);

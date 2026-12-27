@@ -23,6 +23,13 @@ void card (juce::Graphics&, juce::Rectangle<float>, float radius = 10.0f, juce::
 void label (juce::Graphics&, const juce::String&, juce::Rectangle<float>, float size, bool bold, juce::Colour, juce::Justification = juce::Justification::centredLeft);
 float widthOf (const juce::String&, float size, bool bold);
 
+/** Synsmith's mark: a wave standing on end, so it reads as an S; blue at the top (waves), orange at the foot (objects). */
+void drawIcon (juce::Graphics&, juce::Rectangle<float>);
+/** A level (a peak, 1 = full) as a meter shows it: 0..1 over 54 dB. */
+inline float meterOf (float peak) { return juce::jlimit (0.0f, 1.0f, 1.0f + juce::Decibels::gainToDecibels (peak, -60.0f) / 54.0f); }
+/** What a knob does, in a line, for its tooltip (empty if its name says it all). */
+juce::String helpFor (const rig::Block&, int param);
+
 /** A block's knob, named so it survives the block going away (looked up each time, never held). */
 struct Knob
 {

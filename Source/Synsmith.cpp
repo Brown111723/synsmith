@@ -1,12 +1,14 @@
 #include "Synsmith.h"
 #include "Library.h"
 #include "SynsmithLayers.h"
+#include "Engine/Motion.h"
 
 namespace ts
 {
 SynsmithProcessor::SynsmithProcessor() : RigsmithProcessor (true)
 {
     engine.mods.notesDrive = true;
+    rig::MotionBlock::layersAround = true;
     addParameter (sound = new juce::AudioParameterChoice (juce::ParameterID { "sound", 1 }, "Sound", sounds(), 0));
     sound->addListener (&soundListener);
     loadSound (0);
@@ -35,7 +37,9 @@ int SynsmithProcessor::soundFor (const juce::String& hint)
 void SynsmithProcessor::loadSound (int index)
 {
     index = juce::jlimit (0, sounds().size() - 1, index);
+    const float bpm = engine.mods.bpm.load();      // (a sound comes in at the tempo you are at)
     library::load (engine, index);
+    engine.mods.bpm = bpm;
     const juce::ScopedValueSetter<bool> guard (loading, true);
     if (sound->getIndex() != index) *sound = index;
 }
@@ -78,6 +82,11 @@ std::vector<int> SynsmithProcessor::filtered() const
     for (int i = 0; i < n; ++i) if (matches (i, filter)) out.push_back (i);
     return out;
 }
+
+static juce::File tipsFile() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Synsmith").getChildFile ("NoTips.txt"); }
+static int tipsState = -1;
+bool SynsmithProcessor::tipsOn() { if (tipsState < 0) tipsState = tipsFile().existsAsFile() ? 0 : 1; return tipsState == 1; }
+void SynsmithProcessor::setTips (bool on) { tipsState = on ? 1 : 0; if (on) tipsFile().deleteFile(); else { tipsFile().getParentDirectory().createDirectory(); tipsFile().replaceWithText ("Help is off."); } }
 
 static juce::File favouritesFile()
 {

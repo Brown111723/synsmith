@@ -96,4 +96,12 @@ void removeLayer (rig::Engine& eng, int index)
 
 bool muted (const Layer& l) { return l.split != nullptr && juce::isPositiveAndBelow (l.branch, (int) l.split->branches.size()) && l.split->branches[(size_t) l.branch]->mute.load(); }
 void setMuted (Layer& l, bool m) { if (l.split != nullptr && juce::isPositiveAndBelow (l.branch, (int) l.split->branches.size())) l.split->branches[(size_t) l.branch]->mute = m; }
+bool soloed (const Layer& l) { return l.split != nullptr && juce::isPositiveAndBelow (l.branch, (int) l.split->branches.size()) && l.split->branches[(size_t) l.branch]->solo.load(); }
+void setSoloed (Layer& l, bool on) { if (l.split != nullptr && juce::isPositiveAndBelow (l.branch, (int) l.split->branches.size())) l.split->branches[(size_t) l.branch]->solo = on; }
+bool heard (const View& v, int i)
+{
+    if (! juce::isPositiveAndBelow (i, (int) v.layers.size()) || muted (v.layers[(size_t) i])) return false;
+    for (auto& l : v.layers) if (soloed (l)) return soloed (v.layers[(size_t) i]);
+    return true;
+}
 } // namespace ts::layers

@@ -19,7 +19,7 @@ Rigsmith provides the engine (chains, splits, undo, effects, modulation). Three 
 
 ## Synsmith
 
-- `Library.*`, `Patches.cpp`, `Patches2.cpp` - the sounds as text, envelopes, rhythms, objects. `LibraryTrims.inc` is written by the tests.
+- `Library.*`, `Patches.cpp`, `Patches2.cpp`, `Patches3.cpp` - the sounds as text, envelopes, rhythms, objects. `LibraryTrims.inc` is written by the tests.
 - `SynsmithDice.*` - every dice, by key. A rolled layer is rendered before and after and brought back to its loudness.
 - `Preview.*` - one note of one layer, offline: the pictures and the dice use it.
 - `Ui.*` (controls, the shelf, the portrait), `SoundPage`, `MotionPages` (Master, Modulation), `MasterParts` (rhythm panel,

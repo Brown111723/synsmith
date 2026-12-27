@@ -63,6 +63,8 @@ struct Rhythm
     bool mine = false;
 };
 std::vector<Rhythm> rhythms();
+/** The sound with nothing on it: one plain saw. */
+int initSound();
 /** Puts one on a layer's or the master's rhythm (its knobs start at base) and switches it on (a master's own gate is
     left as it is). */
 void apply (rig::Block&, int base, const Rhythm&);

@@ -51,11 +51,11 @@ Hammer them, pick them, bow them, blow them, or let another layer set them ringi
 
 ## The pages
 
-- **Browse** - 153 sounds, by kind and by tag. The dice can follow what you've filtered
+- **Browse** - 399 sounds, and **Init**: one plain saw to start from, by kind and by tag. The dice can follow what you've filtered
 - **Master** - everything that belongs to the whole sound: a pad that blends the layers, by hand or along a path you
   draw; eight macros that lean it without moving any knob; a filter with its own envelope and key tracking; a rhythm for
   the layers to follow; dirt; tape (warble, flutter, age, dropouts, stop); glue; and how every layer is played (glide,
-  mono, analog, tune). Each part has its own light
+  mono, analog, tune); and a mixer for the four layers. Each part has its own light
 - **Sound** - the selected layer
 - **Modulation** - three paths you draw (up to ten minutes long), chaos, three LFOs, steps, three envelopes, and what
   your hands do. Drag one over a page's tab and onto any knob there

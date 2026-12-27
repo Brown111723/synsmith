@@ -14,13 +14,17 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
     explicit Strip (SynsmithEditor& e) : ed (e) { for (int i = 0; i < 4; ++i) { auto* t = tools.add (new Tools (ed, "layer:" + juce::String (i), true)); addChildComponent (t); } }
     SynsmithEditor& ed;
     juce::OwnedArray<Tools> tools;
+    std::array<float, 4> held {};
     int card0 = -1, part = 0; float lastX = 0;      // 1 level, 2 low, 3 high
     juce::Rectangle<float> slot (int i) const { return { 14.0f + (float) i * 315.5f, 10.0f, 305.5f, 79.0f }; }
     juce::Rectangle<float> bar (int i, bool range) const { const auto r = slot (i); return { r.getX() + 57, r.getY() + (range ? 53.0f : 35.0f), 152, range ? 14.0f : 8.0f }; }
     juce::Rectangle<float> led (int i) const { return juce::Rectangle<float> (26, 26).withCentre ({ slot (i).getX() + 18.5f, slot (i).getY() + 18.0f }); }
+    /** Mute and solo. */
+    juce::Rectangle<float> small (int i, bool solo) const { const auto r = slot (i); return { r.getRight() - (solo ? 82.0f : 105.0f), r.getY() + 8.0f, 20, 20 }; }
     int overLed = -1;
+    void solo (int i, bool only) { auto v = layers::read (ed.engine()); if (! juce::isPositiveAndBelow (i, (int) v.layers.size())) return; ed.engine().checkpoint(); const bool on = ! layers::soloed (v.layers[(size_t) i]); if (only) for (auto& l : v.layers) layers::setSoloed (l, false); layers::setSoloed (v.layers[(size_t) i], on); ed.changed(); repaint(); }
     void toggle (int i) { auto v = layers::read (ed.engine()); if (! juce::isPositiveAndBelow (i, (int) v.layers.size())) return; ed.engine().checkpoint(); layers::setMuted (v.layers[(size_t) i], ! layers::muted (v.layers[(size_t) i])); ed.changed(); repaint(); }
-    void mouseMove (const juce::MouseEvent& e) override { int o = -1; for (int i = 0; i < ed.layerCount(); ++i) if (led (i).contains (e.position)) o = i; if (o != overLed) { overLed = o; setMouseCursor (o >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); repaint(); } }
+    void mouseMove (const juce::MouseEvent& e) override { int o = -1; for (int i = 0; i < ed.layerCount(); ++i) if (led (i).contains (e.position) || small (i, false).contains (e.position) || small (i, true).contains (e.position)) o = led (i).contains (e.position) ? i : 10 + i; if (o != overLed) { overLed = o; setMouseCursor (o >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); repaint(); } }
     void mouseExit (const juce::MouseEvent&) override { overLed = -1; repaint(); }
     static float hzToP (float hz) { return std::log (juce::jlimit (20.0f, 20000.0f, hz) / 20.0f) / std::log (1000.0f); }
     static juce::String hz (float v) { return v >= 1000 ? juce::String (v / 1000, v < 10000 && std::abs (v / 1000 - std::round (v / 1000)) > 0.05f ? 1 : 0) + "k" : juce::String (juce::roundToInt (v)); }
@@ -30,18 +34,23 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
         const auto v = layers::read (ed.engine()); const int n = (int) v.layers.size();
         for (int i = 0; i < n; ++i)
         {
-            const auto& ly = v.layers[(size_t) i]; auto* b = ly.source; const bool on = i == ed.proc.selectedLayer, mute = layers::muted (ly); const auto r = slot (i); const auto c = mute ? col::dim : of (b);
+            const auto& ly = v.layers[(size_t) i]; auto* b = ly.source; const bool on = i == ed.proc.selectedLayer, mute = layers::muted (ly), quiet = ! layers::heard (v, i), alone = layers::soloed (ly); const auto r = slot (i); const auto c = quiet ? col::dim : of (b);
             card (g, r, 10, on ? juce::Colour (0xff20262E) : col::card); g.setColour (on ? c : col::line2); g.drawRoundedRectangle (r.reduced (0.75f), 10, 1.5f);
-            auto top = r.reduced (14, 8).removeFromTop (20).withTrimmedRight (52); {
+            auto top = r.reduced (14, 8).removeFromTop (20).withTrimmedRight (94); {
                 // the light: lit when the layer sounds, an empty ring when it is off. Click it.
                 const auto l = juce::Rectangle<float> (9, 9).withCentre (led (i).getCentre());
                 if (overLed == i) { g.setColour (of (b).withAlpha (0.28f)); g.fillEllipse (l.expanded (5)); }
-                g.setColour (mute ? soft : c); if (mute) g.drawEllipse (l.reduced (0.75f), 1.5f); else g.fillEllipse (l);
+                g.setColour (mute ? soft : quiet ? of (b).withAlpha (0.45f) : c); if (mute) g.drawEllipse (l.reduced (0.75f), 1.5f); else g.fillEllipse (l);
             } top.removeFromLeft (17);
-            const auto name = juce::String (i + 1) + "  " + layerName (*b); label (g, name, top, 13, true, col::bright); top.removeFromLeft (juce::jmin (top.getWidth() - 40, widthOf (name, 13, true) + 8)); label (g, mute ? "Off" : b->isModel() ? "Model" : "Wave", top, 11, true, c);
+            const auto name = juce::String (i + 1) + "  " + layerName (*b); label (g, name, top, 13, true, col::bright); top.removeFromLeft (juce::jmin (top.getWidth() - 40, widthOf (name, 13, true) + 8)); if (top.getWidth() > 34) label (g, mute ? "Off" : b->isModel() ? "Model" : "Wave", top, 11, true, c);
+            for (bool s : { false, true }) { const auto q = small (i, s); const bool lit = s ? alone : mute; card (g, q, 5, lit ? (s ? col::warn : juce::Colour (0xffE06C6C)) : chip); label (g, s ? "S" : "M", q, 11, true, lit ? juce::Colour (0xff14161A) : soft, juce::Justification::centred); }
             auto a = bar (i, false); label (g, "Level", { r.getX() + 14, a.getCentreY() - 8, 40, 16 }, 11, false, soft); g.setColour (well); g.fillRoundedRectangle (a, 4);
-            const Knob lv { b, L::pVLevel }; g.setColour (c); g.fillRoundedRectangle (a.withWidth (juce::jmax (4.0f, a.getWidth() * lv.p())), 4);
-            const float out = juce::jmin (1.0f, b->liveOut.load() * 1.6f); if (out > 0.01f) { g.setColour (col::bright.withAlpha (0.5f)); g.fillRoundedRectangle (a.withWidth (juce::jmax (2.0f, a.getWidth() * lv.p() * std::sqrt (out))).withSizeKeepingCentre (juce::jmax (2.0f, a.getWidth() * lv.p() * std::sqrt (out)), 2).withX (a.getX()), 1); }
+            // the slider, and over it what the layer is putting out, bright, with its peak held a moment
+            const Knob lv { b, L::pVLevel }; g.setColour (c.withAlpha (0.38f)); g.fillRoundedRectangle (a.withWidth (juce::jmax (4.0f, a.getWidth() * lv.p())), 4);
+            auto& pk = held[(size_t) i]; const float out = quiet ? 0.0f : meterOf (b->liveOut.load()); pk = juce::jmax (out, pk - 0.012f);
+            if (out > 0.01f) { g.setColour (c.brighter (0.55f)); g.fillRoundedRectangle (a.withWidth (juce::jmax (3.0f, a.getWidth() * out)), 4); }
+            if (pk > 0.02f) { g.setColour (juce::Colours::white); g.fillRect (a.getX() + a.getWidth() * pk - 2.0f, a.getY(), 2.0f, a.getHeight()); }
+            g.setColour (col::bright); g.fillRoundedRectangle (a.getX() + juce::jlimit (0.0f, a.getWidth() - 4.0f, a.getWidth() * lv.p() - 2.0f), a.getY() - 3, 4, a.getHeight() + 6, 2);
             a = bar (i, true); label (g, "Range", { r.getX() + 14, a.getCentreY() - 8, 40, 16 }, 11, false, soft); g.setColour (well); g.fillRoundedRectangle (a, 4);
             const float lo = b->getBase (L::pLow), hi = b->getBase (L::pHigh), x0 = a.getX() + a.getWidth() * hzToP (lo), x1 = a.getX() + a.getWidth() * hzToP (hi); g.setColour (c.withAlpha (0.42f)); g.fillRect (x0, a.getY() + 3, x1 - x0, a.getHeight() - 6); g.setColour (col::bright); g.fillRoundedRectangle (x0, a.getY(), 4, a.getHeight(), 2); g.fillRoundedRectangle (x1 - 4, a.getY(), 4, a.getHeight(), 2);
             g.setColour (plain); g.setFont (Fonts::mono (11)); g.drawText (lv.text(), juce::Rectangle<float> (r.getRight() - 98, bar (i, false).getCentreY() - 8, 85, 16), juce::Justification::centredRight); g.drawText (lo < 21 && hi > 19900 ? "Full" : hz (lo) + "-" + hz (hi) + (hi < 1000 ? " Hz" : "Hz"), juce::Rectangle<float> (r.getRight() - 98, a.getCentreY() - 8, 85, 16), juce::Justification::centredRight);
@@ -54,7 +63,8 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
         const int i = at (e.position), n = ed.layerCount(); card0 = -1; part = 0; if (i < 0 || i > n) return;
         if (i == n) { ed.engine().checkpoint(); const int k = layers::addLayer (ed.engine()); ed.changed(); if (k >= 0) ed.selectLayer (k); return; }
         if (e.mods.isPopupMenu()) { menu (i); return; }
-        if (led (i).contains (e.position)) { toggle (i); return; }
+        if (led (i).contains (e.position) || small (i, false).expanded (1).contains (e.position)) { toggle (i); return; }
+        if (small (i, true).expanded (1).contains (e.position)) { solo (i, ! e.mods.isShiftDown() && ! e.mods.isCommandDown()); return; }
         card0 = i; lastX = e.position.x; auto* b = ed.layer (i);
         if (bar (i, false).expanded (4, 5).contains (e.position)) { part = 1; ed.engine().checkpoint(); mouseDrag (e); }
         else if (const auto a = bar (i, true); a.expanded (6, 4).contains (e.position)) { const float p = (e.position.x - a.getX()) / a.getWidth(); part = std::abs (p - hzToP (b->getBase (L::pLow))) < std::abs (p - hzToP (b->getBase (L::pHigh))) ? 2 : 3; ed.engine().checkpoint(); }
@@ -71,7 +81,7 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
         const int i = at (e.position); auto* b = i >= 0 && i < ed.layerCount() ? ed.layer (i) : nullptr; if (b == nullptr) return;
-        if (led (i).contains (e.position)) return;
+        if (led (i).contains (e.position) || small (i, false).expanded (1).contains (e.position) || small (i, true).expanded (1).contains (e.position)) return;
         if (bar (i, true).expanded (6, 4).contains (e.position)) { b->set (L::pLow, 20); b->set (L::pHigh, 20000); b->touched(); } else if (! bar (i, false).expanded (4, 5).contains (e.position)) ed.showPage (Sound); ed.changed(); repaint();
     }
     void menu (int i)
@@ -88,7 +98,8 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
     {
         const auto p = getMouseXYRelative().toFloat(); const int i = at (p); if (i < 0) return {}; if (i >= ed.layerCount()) return i == ed.layerCount() ? "Another layer: up to four" : "";
         if (led (i).contains (p)) return layers::muted (layers::read (ed.engine()).layers[(size_t) i]) ? "This layer is off. Click to turn it on." : "Click to turn this layer off.";
-        return bar (i, false).expanded (4, 5).contains (p) ? "Level" : bar (i, true).expanded (6, 4).contains (p) ? "The range of frequencies this layer keeps. Drag either end; double-click for all of it." : "Click to work on it, double-click to open it, right-click for copy, remove";
+        if (small (i, false).contains (p)) return "Mute this layer"; if (small (i, true).contains (p)) return "Solo: hear this layer alone. Shift-click to solo more than one";
+        return bar (i, false).expanded (4, 5).contains (p) ? "How loud this layer is. The bright bar is what it is putting out" : bar (i, true).expanded (6, 4).contains (p) ? "The range of frequencies this layer keeps. Drag either end; double-click for all of it." : "Click to work on it, double-click to open it, right-click for copy, remove";
     }
 };
 
@@ -103,11 +114,19 @@ SynsmithEditor::SynsmithEditor (SynsmithProcessor& p) : AudioProcessorEditor (p)
     name.onClick = [this]
     {
         juce::PopupMenu m; const auto& all = library::patches();
+        m.addItem ("Init: a plain saw, everything else at nothing", [this] { load (library::initSound()); }); m.addSeparator();
         for (auto& c : library::categories()) { juce::PopupMenu s; for (int i = 0; i < (int) all.size(); ++i) if (c == all[(size_t) i].category) s.addItem (all[(size_t) i].name, true, proc.sound->getIndex() == i, [this, i] { load (i); }); m.addSubMenu (c, s); }
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&name).withMinimumWidth (240));
     };
     static const char* names[] { "Browse", "Master", "Sound", "Modulation", "Effects" };
     for (int i = 0; i < numPages; ++i) { auto* t = tabs.add (new Tab (names[i])); t->onClick = [this, i] { showPage (i); }; content.addAndMakeVisible (t); }
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &tempo, &tap, &helpBtn }) content.addAndMakeVisible (*c);
+    tap.setTooltip ("Tap the tempo, four times or more"); tap.onClick = [this]
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes(); if (! taps.empty() && now - taps.back() > 2000.0) taps.clear(); taps.push_back (now); if (taps.size() > 8) taps.erase (taps.begin());
+        if (taps.size() > 2 && ! proc.hasHostTempo()) { proc.setTempo (std::round (60000.0 * (double) (taps.size() - 1) / (taps.back() - taps.front()))); tempo.repaint(); }
+    };
+    helpBtn.lit = wave; helpBtn.on = SynsmithProcessor::tipsOn(); helpBtn.setTooltip ("Help like this when the mouse rests on something: on or off"); helpBtn.onClick = [this] { SynsmithProcessor::setTips (! SynsmithProcessor::tipsOn()); helpBtn.on = SynsmithProcessor::tipsOn(); helpBtn.repaint(); };
     everything = std::make_unique<Tools> (*this, "all"); content.addAndMakeVisible (*everything);
     strip = std::make_unique<Strip> (*this); content.addAndMakeVisible (*strip);
     pages[Browse] = makeBrowsePage (*this); pages[Play] = makePlayPage (*this); pages[Sound] = makeSoundPage (*this); pages[Modulation] = makeModulationPage (*this); pages[Effects] = makeEffectsPage (*this);
@@ -160,6 +179,7 @@ void SynsmithEditor::nodeWillBeDeleted (rig::Node& n) { stale = true; shelf.rese
 void SynsmithEditor::timerCallback()
 {
     if (stale || signature() != sig) { stale = false; rebuild(); for (int k = 0; k < numPages; ++k) pages[k]->setVisible (k == page); }
+    if (std::abs (tempo.shown - proc.tempo()) > 0.01) tempo.repaint();
     pages[page]->tick(); if (strip->isVisible()) strip->repaint();
 }
 
@@ -185,18 +205,46 @@ void SynsmithEditor::closeShelf() { veil.setVisible (false); if (shelf != nullpt
 void SynsmithEditor::Content::paint (juce::Graphics& g)
 {
     g.fillAll (col::bg); g.setColour (col::header); g.fillRect (0, 0, W, 54); g.setColour (col::line2); g.fillRect (0, 53, W, 1);
-    g.setColour (col::bright); g.setFont (Fonts::wordmark (15)); g.drawText ("SYNSMITH", 18, 0, 130, 53, juce::Justification::centredLeft);
+    g.setColour (col::bright); g.setFont (Fonts::wordmark (13.5f)); drawIcon (g, { 12, 13, 28, 28 }); g.setColour (col::bright); g.drawText ("SYNSMITH", 47, 0, 112, 53, juce::Justification::centredLeft);
     card (g, { 160, 9, 300, 36 }, 8, col::raised);
     const auto& f = ed.proc.filter; juce::String note ("Everything");
     if (ed.proc.diceFollowsFilter && ! f.isEmpty()) { juce::StringArray w; if (f.category.isNotEmpty()) w.add (f.category); w.addArray (f.tags); if (f.favourites) w.add ("favourites"); if (f.search.isNotEmpty()) w.add (f.search); note = "Dice: " + w.joinIntoString (", ").toLowerCase(); }
-    label (g, note, { 980, 9, 204, 36 }, 12, false, soft, juce::Justification::centredRight);
+    label (g, note, { 1062, 9, 96, 36 }, 12, false, soft, juce::Justification::centredRight);
 }
 void SynsmithEditor::paint (juce::Graphics& g) { g.fillAll (col::bg); }
+void SynsmithEditor::Tempo::paint (juce::Graphics& g)
+{
+    shown = ed.proc.tempo(); const bool host = ed.proc.hasHostTempo(); const auto r = getLocalBounds().toFloat();
+    card (g, r, 6, isMouseOver() && ! host ? col::raised : well);
+    g.setColour (host ? soft : col::bright); g.setFont (Fonts::mono (13)); g.drawText (juce::String (shown, std::abs (shown - std::round (shown)) < 0.05 ? 0 : 1), r.withTrimmedRight (34).withTrimmedLeft (6), juce::Justification::centredRight, false);
+    label (g, "BPM", r.withTrimmedLeft (r.getWidth() - 30), 10, true, soft);
+    setTooltip (host ? "The song's tempo" : "Tempo: drag up or down, or double-click and type. Rhythms, echoes and movements follow it");
+    if (ed.tap.isVisible() == host) ed.tap.setVisible (! host);
+}
+void SynsmithEditor::Tempo::mouseDrag (const juce::MouseEvent& e) { if (ed.proc.hasHostTempo()) return; ed.proc.setTempo (e.mods.isShiftDown() ? start - e.getDistanceFromDragStartY() * 0.05 : std::round (start - e.getDistanceFromDragStartY() * 0.5)); repaint(); }
+void SynsmithEditor::Tempo::mouseDoubleClick (const juce::MouseEvent&)
+{
+    if (ed.proc.hasHostTempo()) return;
+    box = std::make_unique<juce::TextEditor>(); addAndMakeVisible (*box); box->setBounds (getLocalBounds()); box->setFont (Fonts::mono (13)); box->setJustification (juce::Justification::centred); box->setInputRestrictions (6, "0123456789."); box->setText (juce::String (ed.proc.tempo(), 1), false); box->selectAll(); box->grabKeyboardFocus();
+    auto done = [this] (bool take) { if (box == nullptr) return; if (const double v = box->getText().getDoubleValue(); take && v > 0) ed.proc.setTempo (v); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<Tempo> (this)] { if (safe != nullptr) { safe->box.reset(); safe->repaint(); } }); };
+    box->onReturnKey = [done] { done (true); }; box->onEscapeKey = [done] { done (false); }; box->onFocusLost = [done] { done (true); };
+}
+void SynsmithEditor::parentHierarchyChanged()
+{
+    // the app on its own: our mark in the window's corner and on the taskbar
+    if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
+    {
+        juce::Image im (juce::Image::ARGB, 64, 64, true); { juce::Graphics g (im); drawIcon (g, { 0, 0, 64, 64 }); }
+        w->setIcon (im); if (auto* p = w->getPeer()) p->setIcon (im);
+    }
+}
 void SynsmithEditor::resized()
 {
     content.setTransform (juce::AffineTransform::scale ((float) getWidth() / W, (float) getHeight() / H));
     prev.setBounds (162, 11, 32, 32); name.setBounds (196, 11, 228, 32); next.setBounds (426, 11, 32, 32);
-    int w = 0; for (auto* t : tabs) w += t->wants() + 14; int x = 490 + (480 - w) / 2; for (auto* t : tabs) { t->setBounds (x, 9, t->wants() + 10, 36); x += t->wants() + 14; }
+    int w = 0; for (auto* t : tabs) w += t->wants() + 14; int x = 468 + (456 - w) / 2; for (auto* t : tabs) { t->setBounds (x, 9, t->wants() + 10, 36); x += t->wants() + 14; }
+    tempo.setBounds (928, 11, 84, 32); tap.setBounds (1016, 11, 40, 32); helpBtn.setBounds (1164, 13, 26, 28);
+    const bool own = ! proc.hasHostTempo(); tap.setVisible (own);
     everything->setBounds (1194, 9, 72, 36);
     strip->setBounds (0, 54, W, 99);
     for (int k = 0; k < numPages; ++k) pages[k]->setBounds (0, k == Browse ? 54 : 153, W, k == Browse ? H - 54 : H - 153);
@@ -217,6 +265,7 @@ public:
         search.onTextChange = [this] { ed.proc.filter.search = search.getText().trim(); refill(); }; search.onEscapeKey = [this] { search.clear(); }; addAndMakeVisible (search);
         follow.onClick = [this] { ed.proc.diceFollowsFilter = ! ed.proc.diceFollowsFilter; refill(); }; follow.setTooltip ("On: the dice only breed from the sounds shown here"); addAndMakeVisible (follow);
         clear.onClick = [this] { ed.proc.filter = {}; search.setText ({}, false); refill(); }; addAndMakeVisible (clear);
+        blank.onClick = [this] { ed.load (library::initSound()); ed.showPage (SynsmithEditor::Sound); }; blank.setTooltip ("A plain saw wave with everything else at nothing"); addAndMakeVisible (blank);
         star.onClick = [this] { const juce::String n (ed.proc.sound->getCurrentChoiceName()); SynsmithProcessor::setFavourite (n, ! SynsmithProcessor::favourites().contains (n)); refill(); }; addAndMakeVisible (star);
         view.setViewedComponent (&cards, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (8); addAndMakeVisible (view);
         refill();
@@ -272,10 +321,10 @@ public:
         clear.setBounds (24, 764, 216, 34);
         search.setBounds (264, 12, 440, 36); follow.setBounds (714, 12, 202, 36);
         int x = 264; y = 58; for (auto* c : tagChips) { const int w = c->wants(); if (x + w > 916) { x = 264; y += 34; } c->setBounds (x, y, w, 29); x += w + 5; }
-        view.setBounds (264, y + 40, 652, 812 - y - 40); cards.setSize (640, juce::jmax (view.getHeight(), ((int) shown.size() + 1) / 2 * 70)); star.setBounds (950, 758, 160, 34);
+        view.setBounds (264, y + 40, 652, 812 - y - 40); cards.setSize (640, juce::jmax (view.getHeight(), ((int) shown.size() + 1) / 2 * 70)); star.setBounds (950, 758, 146, 34); blank.setBounds (1104, 758, 144, 34);
     }
 private:
-    juce::TextEditor search; Press follow { "Dice follow this" }, clear { "Clear the filter" }, star; juce::OwnedArray<Press> kinds, tagChips; Cards cards; juce::Viewport view; std::vector<int> shown;
+    juce::TextEditor search; Press follow { "Dice follow this" }, clear { "Clear the filter" }, blank { "Start from nothing" }, star; juce::OwnedArray<Press> kinds, tagChips; Cards cards; juce::Viewport view; std::vector<int> shown;
 };
 }
 std::unique_ptr<Page> makeBrowsePage (SynsmithEditor& e) { return std::make_unique<BrowsePage> (e); }

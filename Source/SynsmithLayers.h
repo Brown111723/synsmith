@@ -35,4 +35,9 @@ int addLayer (rig::Engine&);
 void removeLayer (rig::Engine&, int index);
 bool muted (const Layer&);
 void setMuted (Layer&, bool);
+/** Solo: when any layer has it, only those that do are heard. */
+bool soloed (const Layer&);
+void setSoloed (Layer&, bool);
+/** Whether layer i is heard now (on, and not shut out by another's solo). */
+bool heard (const View&, int i);
 } // namespace ts::layers

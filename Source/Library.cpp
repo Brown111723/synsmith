@@ -298,6 +298,7 @@ static const char* sectionOf (const juce::String& id)
 }
 
 //==============================================================================
+int initSound() { static const int i = juce::jmax (0, names().indexOf ("Init")); return i; }
 const juce::StringArray& names() { static const juce::StringArray n = [] { juce::StringArray s; for (auto& p : patches()) s.add (p.name); return s; }(); return n; }
 const juce::StringArray& categories() { static const juce::StringArray n = [] { juce::StringArray s; for (auto& p : patches()) s.addIfNotAlreadyThere (p.category); return s; }(); return n; }
 juce::StringArray tagsOf (int i)

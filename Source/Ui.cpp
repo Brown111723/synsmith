@@ -96,10 +96,46 @@ void KnobView::itemDropped (const SourceDetails& d)
     if (knob.ok()) { ed.engine().checkpoint(); ed.engine().addModRoute (d.description.toString().fromFirstOccurrenceOf (":", false, false).getIntValue(), knob.block->id, knob.param, 0.3f); }
     juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SynsmithEditor> (&ed)] { if (safe != nullptr) safe->rebuild(); });
 }
+void drawIcon (juce::Graphics& g, juce::Rectangle<float> r)
+{
+    juce::Graphics::ScopedSaveState ss (g);
+    g.addTransform (juce::AffineTransform::scale (r.getWidth() / 100.0f).translated (r.getX(), r.getY()));
+    const bool small = r.getWidth() < 40.0f;
+    const juce::Rectangle<float> box (3, 3, 94, 94);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff292e37), 0, 0, juce::Colour (0xff0b0d11), 0, 100, false)); g.fillRoundedRectangle (box, 23);
+    g.setColour (juce::Colour (0xff454d59)); g.drawRoundedRectangle (box, 23, small ? 3.0f : 1.4f);
+    auto stand = [small] (float dx, float k) { juce::Path p; for (int i = 0; i <= 80; ++i) { const float t = (float) i / 80.0f, x = 50 + dx + (small ? 26.0f : 22.0f) * k * std::cos (3 * juce::MathConstants<float>::pi * t), y = small ? 16 + 68 * t : 19 + 62 * t; if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y); } return p; };
+    auto fill = [&g] (float a) { juce::ColourGradient c (wave.withAlpha (a), 0, 16, model.withAlpha (a), 0, 84, false); c.addColour (0.42, wave.withAlpha (a)); c.addColour (0.62, model.withAlpha (a)); g.setGradientFill (c); };
+    const auto cap = juce::PathStrokeType::rounded; const auto join = juce::PathStrokeType::curved;
+    if (! small) for (float dx : { -13.0f, 13.0f }) { fill (0.3f); g.strokePath (stand (dx, 0.9f), { 2.6f, join, cap }); }
+    fill (1.0f); g.strokePath (stand (0, 1), { small ? 16.0f : 10.5f, join, cap });
+}
+
+juce::String helpFor (const rig::Block& b, int param)
+{
+    static const std::map<juce::String, const char*> layer {
+        { "pos", "Which shape of the wave's table you hear" }, { "bendw", "Pushes the wave's middle to one side" }, { "fold", "Folds the peaks back on themselves: more and more harmonics" }, { "harm", "Adds a harmonic to every one that is there" },
+        { "unison", "How many copies play together" }, { "detune", "How far apart in pitch the copies are" }, { "spread", "How wide the copies sit" }, { "noise", "Breath and grit mixed into the wave" },
+        { "size", "How big the object is: its pitch stays, its body changes" }, { "material", "From soft (flesh, wood) to hard (glass, steel)" }, { "stiff", "Stiffer objects ring further from a clean harmonic series" }, { "ring", "How long it rings after it is struck" },
+        { "body", "How much of the hollow behind it you hear" }, { "force", "How hard it is hit, bowed or blown" }, { "rough", "The grain of the bow, the breath in the pipe, the rattle in the strike" }, { "chaos", "Loose parts and bad joints: it stops behaving" },
+        { "level", "How loud this layer is" }, { "pan", "Left or right" }, { "width", "Down: the middle only. Up: wider than it was" }, { "velocity", "How much harder keys are louder" },
+        { "cutoff", "Where the filter starts to cut" }, { "res", "Rings at the cutoff" }, { "low", "Nothing below this" }, { "high", "Nothing above this" }, { "modamt", "How strongly the other layer drives this one" } };
+    static const std::map<juce::String, const char*> master {
+        { "cutoff", "Where the filter starts to cut" }, { "res", "Rings at the cutoff" }, { "drive", "How hard everything is pushed" }, { "dirtmix", "Clean on the left, dirt on the right" }, { "dirtout", "How loud it comes out of the dirt" },
+        { "squeeze", "Holds the loud parts down and brings the rest up" }, { "width", "Down: the middle only. Up: wider than it was" }, { "out", "The level after everything here" } };
+    static const std::map<juce::String, const char*> envelope { { "attack", "How long it takes to arrive" }, { "decay", "How long it takes to fall to where it holds" }, { "sustain", "Where it holds while the key is down" }, { "release", "How long it lasts after the key" } };
+    const auto& id = b.getSpecs()[(size_t) param].id;
+    const auto& mine = b.getType() == rig::NodeType::Master ? master : layer;
+    if (const auto it = mine.find (id); it != mine.end() && (b.getType() == rig::NodeType::Master || b.getType() == rig::NodeType::Layer)) return it->second;
+    for (auto& [word, text] : envelope) if (b.getSpecs()[(size_t) param].name.containsIgnoreCase (word)) return text;
+    return {};
+}
+
 juce::String KnobView::getTooltip()
 {
     if (! knob.ok()) return {};
-    juce::String t = tip.isNotEmpty() ? tip : knob.spec().name + ": " + knob.text();
+    juce::String t = knob.spec().name + ": " + knob.text();
+    if (const auto help = tip.isNotEmpty() ? tip : helpFor (*knob.block, knob.param); help.isNotEmpty()) t << "\n" << help;
     for (auto& r : ed.engine().mods.routes)
         if (r.target == knob.block->id && r.param == knob.param) t << "\n" << nameOf (ed.engine().mods.source (r.source)) << " moves it " << (r.amount > 0 ? "+" : "") << juce::roundToInt (r.amount * 100) << "%";
     return t;

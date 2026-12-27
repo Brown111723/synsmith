@@ -194,8 +194,22 @@ int main (int argc, char** argv)
             syndice::rollAll (p, rng);
             p.engine.limiterOn = false;
             const auto t = play (p.engine, { 40, 52 }, 5.0, 5.2);
-            if (! t.finite || t.peak > 4.0f) ++broken;
-            if (t.loud < -50) ++quiet;
+            if (! t.finite || t.peak > 4.0f)
+            {
+                ++broken; std::cout << "      roll " << k << (t.finite ? " peaks at " : " is not finite, ") << t.peak << ":";
+                for (auto* f : layers::read (p.engine).master) { f->bypassed = true; std::cout << " without " << f->getName() << " " << play (p.engine, { 40, 52 }, 5.0, 5.2).peak; }
+                for (auto& l : layers::read (p.engine).layers) { layers::setMuted (l, true); std::cout << " less " << (l.source->isModel() ? library::objectName (*l.source) : l.source->waveName()) << " filter " << l.source->getBase (rig::LayerBlock::pFType) << "/" << l.source->getBase (rig::LayerBlock::pFRes) << " dirt " << l.source->getBase (rig::LayerBlock::pDirt) << " " << play (p.engine, { 40, 52 }, 5.0, 5.2).peak; for (auto* f : l.fx) std::cout << " (" << f->getName() << ")"; }
+                std::cout << std::endl;
+                for (auto& l : layers::read (p.engine).layers) layers::setMuted (l, false);
+            }
+            if (t.loud < -50)
+            {
+                ++quiet; std::cout << "      roll " << k << " is quiet, " << t.loud << ":";
+                for (auto& l : layers::read (p.engine).layers) { using LB = rig::LayerBlock; auto g = [&] (int i) { return l.source->getBase (i); }; std::cout << " [" << (l.source->isModel() ? library::objectName (*l.source) : l.source->waveName()) << " " << g (LB::pVLevel) << "dB a" << g (LB::pAAtk) << " d" << g (LB::pADec) << " s" << g (LB::pASus) << " f" << g (LB::pFType) << "/" << g (LB::pFCut) << " e" << g (LB::pFEnv) << " r" << g (LB::pRhythm) << g (LB::pRhythm + 1) << g (LB::pRhythm + 2) << " len" << g (LB::pRhythm + rig::RhythmIds::Length) << " x" << g (LB::pExciter) << " by" << g (LB::pModBy) << " " << g (LB::pLow) << "-" << g (LB::pHigh); for (auto* f : l.fx) std::cout << " " << f->getName(); std::cout << "]"; }
+                for (auto* f : layers::read (p.engine).master) { f->bypassed = true; std::cout << " without " << f->getName() << " " << play (p.engine, { 40, 52 }, 5.0, 5.2).loud; }
+                auto* m = layers::read (p.engine).section; for (int i : { (int) rig::MasterBlock::pDirtOn, (int) rig::MasterBlock::pFilterOn, (int) rig::MasterBlock::pTapeOn, (int) rig::MasterBlock::pGlueOn, (int) rig::MasterBlock::pRhythm }) { if (m->getBase (i) < 0.5f) continue; m->set (i, 0); std::cout << " without master " << m->getSpecs()[(size_t) i].name << " " << play (p.engine, { 40, 52 }, 5.0, 5.2).loud; }
+                std::cout << std::endl;
+            }
         }
         check (broken == 0, "sixty rolls of everything: none breaks (" + juce::String (broken) + ")");
         check (quiet <= 2, "and hardly any comes out silent (" + juce::String (quiet) + ")");
@@ -252,6 +266,19 @@ int main (int argc, char** argv)
         const auto t = play (p.engine, { 40 }, 0.8, 1.0);
         juce::MemoryBlock m; p.getStateInformation (m); SynsmithProcessor q; q.setStateInformation (m.getData(), (int) m.getSize());
         check (t.loud < -80 && layers::muted (layers::read (q.engine).layers[0]), "layers turn off, and a project remembers it");
+        for (auto& l : v.layers) layers::setMuted (l, false);
+        layers::setSoloed (v.layers.back(), true); play (p.engine, {}, 0, 0.3); const auto one = play (p.engine, { 40 }, 0.8, 1.0);
+        for (auto& l : v.layers) layers::setSoloed (l, false); layers::setMuted (v.layers.back(), true); play (p.engine, {}, 0, 0.3); const auto rest = play (p.engine, { 40 }, 0.8, 1.0);
+        layers::setMuted (v.layers.back(), false); layers::setSoloed (v.layers[0], true); p.getStateInformation (m); q.setStateInformation (m.getData(), (int) m.getSize());
+        const auto w = layers::read (q.engine); double apart = 0; for (size_t i = 0; i < one.l.size(); ++i) apart += std::abs (one.l[i] - rest.l[i]);
+        check (one.loud > -60 && apart > 1.0 && layers::soloed (w.layers[0]) && layers::heard (w, 0) && ! layers::heard (w, 1), "solo leaves one layer, and a project remembers that too");
+        p.setTempo (87); p.loadSound (3); check (std::abs (p.tempo() - 87.0) < 0.01, "a new sound comes in at the tempo you set");
+        p.loadSound (library::initSound()); play (p.engine, {}, 0, 0.5); const auto saw = play (p.engine, { 57 }, 1.0, 1.0);
+        // a plain saw at 220 Hz: harmonics fall as 1/n
+        auto part = [&] (double f) { double a = 0, b = 0; for (int i = 24000; i < 24000 + 21818; ++i) { a += saw.l[(size_t) i] * std::cos (2 * 3.14159265358979 * f * i / 48000); b += saw.l[(size_t) i] * std::sin (2 * 3.14159265358979 * f * i / 48000); } return std::sqrt (a * a + b * b); };
+        const double h1 = part (220), h2 = part (440) / h1, h3 = part (660) / h1, h5 = part (1100) / h1; const auto iv = layers::read (p.engine);
+        std::cout << "      init: harmonics " << h2 << " " << h3 << " " << h5 << std::endl;
+        check (iv.layers.size() == 1 && iv.master.empty() && std::abs (h2 - 0.5) < 0.06 && std::abs (h3 - 0.333) < 0.05 && std::abs (h5 - 0.2) < 0.04, "Init is one plain saw with nothing on it");
     }
     {
         const auto c = library::envelopes (false), f = library::envelopes (true);

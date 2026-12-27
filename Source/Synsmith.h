@@ -48,6 +48,13 @@ public:
     /** Favourite patches (by name), kept for every project in the app's settings folder. */
     static juce::StringArray& favourites();
     static void setFavourite (const juce::String& name, bool on);
+    /** The tempo when no song gives one (the app on its own); sounds don't change it. */
+    double tempo() const { const double h = engine.mods.hostBpm.load(); return h > 0.0 ? h : (double) engine.mods.bpm.load(); }
+    bool hasHostTempo() const { return engine.mods.hostBpm.load() > 0.0; }
+    void setTempo (double bpm) { engine.mods.bpm = (float) juce::jlimit (30.0, 300.0, bpm); engine.markDirty(); }
+    /** Whether help shows when the mouse rests on something (kept for every project). */
+    static bool tipsOn();
+    static void setTips (bool);
 
 private:
     struct SoundListener : juce::AudioProcessorParameter::Listener
