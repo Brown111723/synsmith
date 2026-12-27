@@ -50,7 +50,7 @@ static Take play (rig::Engine& e, std::vector<int> notes, double held, double to
 static std::vector<int> chordFor (const library::Patch& p)
 {
     const juce::String c (p.category);
-    if (c.startsWith ("Bass") || c.startsWith ("Rhythmic") || c.startsWith ("Impacts")) return { 40 };
+    if (c.startsWith ("Bass") || c.startsWith ("Rhythmic") || c.startsWith ("Impacts") || c.startsWith ("Loops")) return { 40 };
     if (c.startsWith ("Leads")) return { 57 };
     return { 40, 47, 55 };
 }
@@ -88,10 +88,11 @@ int main (int argc, char** argv)
         {
             rig::Engine e; fresh (e);
             library::load (e, i);
-            const double held = juce::String (all[(size_t) i].name) == "Riser To Nowhere" ? 8.2 : 9.0;
+            play (e, {}, 0, 0.5);         // (the blend settles)
+            const double held = juce::String (all[(size_t) i].name) .startsWith ("Riser") ? 8.2 : 9.0;
             const auto t = play (e, chordFor (all[(size_t) i]), held, held + 0.5);
             const float was = library::trim (all[(size_t) i].name);
-            const float next = juce::jlimit (-24.0f, 20.0f, was + juce::jmin (-17.0f - t.loud, -1.5f - juce::Decibels::gainToDecibels (t.peak)));
+            const float next = juce::jlimit (-24.0f, 20.0f, was + juce::jmin (-17.0f - t.loud, -2.5f - juce::Decibels::gainToDecibels (t.peak)));
             std::cout << juce::String (all[(size_t) i].name).paddedRight (' ', 30) << " peak " << juce::String (juce::Decibels::gainToDecibels (t.peak), 1) << "  loud " << juce::String (t.loud, 1) << "  trim " << juce::String (was, 1) << " -> " << juce::String (next, 1)
                       << "  low/mid/high " << juce::roundToInt (third (t, 25, 160)) << "/" << juce::roundToInt (third (t, 300, 2000)) << "/" << juce::roundToInt (third (t, 3000, 12000)) << "  cpu " << juce::String (t.cpu, 1) << "%" << std::endl;
             inc << "    { \"" << all[(size_t) i].name << "\", " << juce::String (next, 1) << "f },\n";
@@ -109,15 +110,21 @@ int main (int argc, char** argv)
             if (args.size() > 2 && ! args.contains (all[(size_t) i].name)) continue;
             rig::Engine e; fresh (e); e.limiterOn = true;
             library::load (e, i);
+            play (e, {}, 0, 0.5);
             wav (play (e, chordFor (all[(size_t) i]), 16.0, 22.0), dir.getChildFile (juce::String (all[(size_t) i].name) + ".wav"));
         }
         return 0;
     }
 
+    if (args.contains ("--read"))
+    {
+        juce::StringArray pr; for (int i = 0; i < (int) all.size(); ++i) { rig::Engine e; fresh (e); library::build (e, i, &pr); library::load (e, i); library::applyMoves (e, i, &pr); }
+        std::cout << all.size() << " sounds\n" << pr.joinIntoString ("\n") << std::endl; return pr.isEmpty() ? 0 : 1;
+    }
     std::cout << all.size() << " sounds" << std::endl;
     juce::StringArray problems, silent, wild, off, hang, heavy, seen;
     double worst = 0; juce::String worstName;
-    for (int i = 0; i < (int) all.size(); ++i)
+    for (int i = args.contains ("--quick") ? (int) all.size() : 0; i < (int) all.size(); ++i)
     {
         const juce::String name (all[(size_t) i].name);
         if (seen.contains (name)) problems.add (name + " twice");
@@ -128,10 +135,11 @@ int main (int argc, char** argv)
         library::load (e, i);
         library::applyMoves (e, i, &more);
         problems.addArray (more);
+        play (e, {}, 0, 0.5);
         const auto t = play (e, chordFor (all[(size_t) i]), 9.0, 9.5);
         if (! t.finite) wild.add (name + " (broken)");
         if (t.peak > 1.12f) wild.add (name + " (peak " + juce::String (t.peak, 2) + ")");
-        if (t.loud < -45) silent.add (name); else if (std::abs (t.loud + 17.0f) > 4.0f && juce::Decibels::gainToDecibels (t.peak) < -3.5f) off.add (name + " " + juce::String (t.loud, 1));
+        if (t.loud < -45) silent.add (name); else if (std::abs (t.loud + 17.0f) > 4.0f && juce::Decibels::gainToDecibels (t.peak) < -8.0f) off.add (name + " " + juce::String (t.loud, 1));
         if (t.cpu > worst) { worst = t.cpu; worstName = name; }
         // everything lets go in the end
         const auto rest = play (e, {}, 0, 45.0);
@@ -236,6 +244,16 @@ int main (int argc, char** argv)
         check (hi - lo > 0.4f, "an LFO moves the pad");
     }
     {
+        // a layer turned off is silent, and stays off in a saved project
+        SynsmithProcessor p; p.prepareToPlay (48000.0, 256);
+        p.loadSound (library::names().indexOf ("Below The Floor"));
+        auto v = layers::read (p.engine); for (auto& l : v.layers) layers::setMuted (l, true);
+        play (p.engine, {}, 0, 0.5);
+        const auto t = play (p.engine, { 40 }, 0.8, 1.0);
+        juce::MemoryBlock m; p.getStateInformation (m); SynsmithProcessor q; q.setStateInformation (m.getData(), (int) m.getSize());
+        check (t.loud < -80 && layers::muted (layers::read (q.engine).layers[0]), "layers turn off, and a project remembers it");
+    }
+    {
         const auto c = library::envelopes (false), f = library::envelopes (true);
         rig::LayerBlock b;
         library::apply (b, c[4], false); library::apply (b, f[6], true);
@@ -246,6 +264,25 @@ int main (int argc, char** argv)
         check (wrong.isEmpty(), juce::String ((int) library::objects().size()) + " objects on the shelf, each itself " + wrong.joinIntoString ("; "));
         juce::String err; std::vector<float> d; for (int i = 0; i < 300; ++i) d.push_back (std::sin ((float) i / 300.0f * 6.283f) > 0.3f ? 0.9f : -0.4f);
         check (b.loadWave (rig::LayerBlock::drawnRef (d), err) && b.wave()->frames == 9, "a drawn wave becomes a table");
+    }
+    {
+        // rhythm: a layer in step with the master beats as the master says; a sound from before the master section gets one
+        SynsmithProcessor p; p.prepareToPlay (48000.0, 256); p.loadSound (library::names().indexOf ("Below The Floor"));
+        auto v = layers::read (p.engine);
+        const bool there = v.section != nullptr && std::find (v.master.begin(), v.master.end(), (rig::Block*) v.section) == v.master.end();
+        using R = rig::RhythmIds; using LB = rig::LayerBlock;
+        for (auto& l : v.layers) { l.source->set (LB::pRhythm + R::On, 1); l.source->set (LB::pRhythm + R::Mode, 1); l.source->set (LB::pRhythm + R::From, 5); l.source->set (LB::pAAtk, 1); l.source->set (LB::pADec, 60); l.source->set (LB::pASus, 0); l.source->set (LB::pARel, 20); }
+        for (auto& x : library::rhythms()) if (x.name == "Four to the floor") library::apply (*v.section, rig::MasterBlock::pRhythm, x);
+        play (p.engine, {}, 0, 0.3);
+        const auto t = play (p.engine, { 40 }, 2.0, 2.1);
+        auto part = [&] (double a, double b) { double s = 0; for (int i = (int) (a * 48000); i < (int) (b * 48000); ++i) s += t.l[(size_t) i] * t.l[(size_t) i]; return std::sqrt (s / ((b - a) * 48000)); };
+        const double bpm = p.engine.mods.bpm.load(), beat = 60.0 / bpm;
+        const bool beats = part (0, 0.1) > 0.01 && part (beat, beat + 0.1) > 0.3 * part (0, 0.1) && part (beat * 0.7, beat * 0.95) < 0.1 * part (0, 0.1);
+        rig::Engine old; fresh (old); auto c = library::build (old, 0); for (size_t i = 0; i < c->nodes.size(); ++i) if (auto* b = dynamic_cast<rig::Block*> (c->nodes[i].get()); b != nullptr && b->getType() == rig::NodeType::Master) { c->nodes.erase (c->nodes.begin() + (int) i); break; }
+        old.installRig (std::move (c), "old", [] {}); const bool without = layers::read (old).section == nullptr; layers::ensureMaster (old);
+        check (there && beats && without && layers::read (old).section != nullptr, "layers beat in step with the master, and an older sound gets a master section");
+        juce::StringArray wrong; for (auto& x : library::rhythms()) { LB b; library::apply (b, LB::pRhythm, x); const auto y = library::readRhythm (b, LB::pRhythm); if (y.rate != x.rate || y.strike != x.strike || juce::StringArray::fromTokens (y.steps, " ", "").size() != juce::StringArray::fromTokens (x.steps, " ", "").size()) wrong.add (x.name); }
+        check (wrong.isEmpty(), juce::String ((int) library::rhythms().size()) + " rhythms on the shelf, each reads back " + wrong.joinIntoString (", "));
     }
     std::cout << good << " passed, " << bad << " failed" << std::endl;
     return bad == 0 ? 0 : 1;

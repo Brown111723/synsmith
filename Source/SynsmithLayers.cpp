@@ -36,7 +36,7 @@ View read (rig::Engine& eng)
             v.layers.push_back (l);
         }
         for (size_t j = i + 1; j < root.nodes.size(); ++j)
-            if (auto* b = dynamic_cast<rig::Block*> (root.nodes[j].get())) v.master.push_back (b);
+            if (auto* b = dynamic_cast<rig::Block*> (root.nodes[j].get())) { if (auto* m = dynamic_cast<rig::MasterBlock*> (b); m != nullptr && v.section == nullptr) v.section = m; else v.master.push_back (b); }
         return v;
     }
     // a lone source: one layer, everything after it is master
@@ -47,7 +47,7 @@ View read (rig::Engine& eng)
     for (auto& n : root.nodes)
     {
         if (n.get() == l.source) { after = true; continue; }
-        if (auto* b = dynamic_cast<rig::Block*> (n.get()); b != nullptr && after) v.master.push_back (b);
+        if (auto* b = dynamic_cast<rig::Block*> (n.get()); b != nullptr && after) { if (auto* m = dynamic_cast<rig::MasterBlock*> (b); m != nullptr && v.section == nullptr) v.section = m; else v.master.push_back (b); }
     }
     if (l.source != nullptr) v.layers.push_back (l);
     return v;
@@ -64,6 +64,14 @@ rig::Split* ensureLayered (rig::Engine& eng)
     sp->autoGainSum = false;
     sp->setLevel (0, 1.0f, true);
     return sp;
+}
+
+void ensureMaster (rig::Engine& eng)
+{
+    ensureLayered (eng);
+    const auto v = read (eng);
+    if (v.section != nullptr || v.split == nullptr) return;
+    eng.insert (eng.createNode (rig::NodeType::Master), eng.getRoot(), eng.locate (v.split->id).index + 1);
 }
 
 int addLayer (rig::Engine& eng)

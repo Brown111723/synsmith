@@ -1,4 +1,4 @@
-#include "SynsmithEditor.h"
+#include "MasterParts.h"
 
 namespace ts::ui
 {
@@ -373,20 +373,7 @@ public:
         else label (g, "Filter off", { 12, 6, 100, 16 }, 11, true, soft);
         bubble (g, held >= 0 ? h[(size_t) held] : juce::Point<float>());
     }
-    static float response (int type, float f, float fc, float res)
-    {
-        const float w = f / fc, k = 2.0f - 1.96f * res; const float den = std::sqrt ((1 - w * w) * (1 - w * w) + k * k * w * w);
-        const float lp = 1 / den, hp = w * w / den, bp = k * w / den;
-        switch (type)
-        {
-            case 0: return lp; case 1: case 10: return lp / std::sqrt ((1 - w * w) * (1 - w * w) + 2 * w * w) ; case 2: return bp; case 8: return bp * bp; case 3: return hp; case 7: return hp * hp * den / std::sqrt ((1 - w * w) * (1 - w * w) + 2 * w * w);
-            case 4: return std::abs (1 - w * w) / den; case 6: return 1 / std::sqrt (1 + w * w); case 9: return 1 + res * 3 * w * 0.7f / std::sqrt ((1 - w * w) * (1 - w * w) + 0.49f * w * w);
-            case 11: case 12: { const float s = type == 11 ? 1.0f : -1.0f, q = res * 0.95f * s, cs = std::cos (6.2832f * w); return std::sqrt ((2 + 2 * cs) / 4) / std::sqrt (juce::jmax (0.02f, 1 + q * q - 2 * q * cs)); }
-            case 18: return 0.15f + std::abs (std::cos (2 * std::atan (w) * 2)) * 0.85f;
-            case 5: return 1;
-            default: { static const float v[5][3] { { 800, 1150, 2900 }, { 400, 1600, 2700 }, { 300, 2300, 3000 }, { 450, 800, 2830 }, { 325, 700, 2530 } }; float s = 0; for (int i = 0; i < 3; ++i) { const float c0 = v[juce::jlimit (0, 4, type - 13)][i] * fc / 1000, u = f / c0, q = 0.18f - 0.12f * res; s += (i == 0 ? 1.0f : i == 1 ? 0.7f : 0.4f) * q * u / std::sqrt ((1 - u * u) * (1 - u * u) + q * q * u * u); } return s * 1.6f; }
-        }
-    }
+    static float response (int type, float f, float fc, float res) { return filterResponse (type, f, fc, res); }
     void paintSpectrum (juce::Graphics& g, L& b, juce::Colour c, const std::vector<juce::Point<float>>& h)
     {
         const float base = picH - 24;
@@ -409,29 +396,6 @@ public:
             for (auto& [i, n] : marks) { dot (g, h[(size_t) i], hover == i || held == i); label (g, n, { h[(size_t) i].x - 20, 14, 40, 16 }, 12, true, col::bright, juce::Justification::centred); }
         }
         for (auto& [f, n] : std::initializer_list<std::pair<float, const char*>> { { 50, "50" }, { 200, "200" }, { 1000, "1k" }, { 5000, "5k" }, { 15000, "15k" } }) label (g, n, { hzToX (f, picW) - 20, picH - 19, 40, 14 }, 11, false, soft, juce::Justification::centred);
-    }
-};
-
-/** The grains, as they fall: how far back each reaches (across), pitch (up). */
-class CloudPicture : public juce::Component
-{
-public:
-    explicit CloudPicture (SynsmithEditor& e) : ed (e) { setInterceptsMouseClicks (false, false); }
-    SynsmithEditor& ed;
-    void paint (juce::Graphics& g) override
-    {
-        auto* b = ed.layer(); if (b == nullptr) return;
-        card (g, getLocalBounds().toFloat(), 6.0f, well);
-        const float amt = b->getBase (L::pCloud) * 0.01f, sc = b->getBase (L::pCScatter) * 0.01f, size = Knob { b, L::pCSize }.p();
-        const bool frozen = b->getBase (L::pFreeze) > 0.5f;
-        const double t = juce::Time::getMillisecondCounterHiRes() * 0.001;
-        const int n = juce::roundToInt (6 + 54 * amt);
-        for (int i = 0; i < n; ++i)
-        {
-            const double life = t * (frozen ? 0.0 : 0.35) + i * 0.618; juce::Random r ((int) std::floor (life) * 977 + i * 31); const float age = (float) (life - std::floor (life));
-            const float x = 5 + (float) (getWidth() - 10) * (0.5f + (r.nextFloat() - 0.5f) * (0.2f + 0.8f * sc)), y = (float) getHeight() * (0.5f + (r.nextFloat() - 0.5f) * (0.15f + 0.75f * sc) - b->getBase (L::pCPitch) / 24.0f * 0.12f), w = 1.5f + 11 * size * (0.5f + r.nextFloat());
-            g.setColour ((i % 9 == 0 ? col::bright : of (b)).withAlpha ((amt > 0.01f ? 1.0f : 0.25f) * (frozen ? 0.9f : std::sin (age * 3.1416f)))); g.fillRoundedRectangle (x - w * 0.5f, y - 1.5f, w, 3, 1.5f);
-        }
     }
 };
 
@@ -478,10 +442,10 @@ public:
 class SoundPage : public Page
 {
 public:
-    explicit SoundPage (SynsmithEditor& e) : Page (e), waves (e), object (e), loud (e), filter (e), cloudPic (e),
+    explicit SoundPage (SynsmithEditor& e) : Page (e), waves (e), object (e), loud (e), filter (e), rhythm (e, false), dirt (e),
         portrait ([this] { loud.look = filter.look = portrait.look; loud.repaint(); filter.repaint(); })
     {
-        for (juce::Component* c : { (juce::Component*) &waves, (juce::Component*) &object, (juce::Component*) &loud, (juce::Component*) &filter, (juce::Component*) &cloudPic }) addAndMakeVisible (c);
+        for (juce::Component* c : { (juce::Component*) &waves, (juce::Component*) &object, (juce::Component*) &loud, (juce::Component*) &filter, (juce::Component*) &rhythm, (juce::Component*) &dirt }) addAndMakeVisible (c);
         kindSwitch.get = [this] { auto* b = ed.layer(); return b != nullptr && b->isModel() ? 1 : 0; };
         kindSwitch.set = [this] (int i) { if (auto* b = ed.layer(); b != nullptr && (i == 1) != b->isModel()) { ed.engine().checkpoint(); b->set (L::pSource, (float) i); b->touched(); ed.changed(); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SynsmithEditor> (&ed)] { if (safe != nullptr) safe->rebuild(); }); } };
         view.get = [this] { return filter.spectrum ? 1 : 0; }; view.set = [this] (int i) { filter.spectrum = i == 1; filter.repaint(); };
@@ -495,12 +459,10 @@ public:
         type.onClick = [this] { filterShelf(); }; type.setTooltip ("Which filter");
         then.onClick = [this] { if (auto* b = ed.layer()) { ed.engine().checkpoint(); b->set (L::pPathMode, (float) ((b->getChoice (L::pPathMode) + 1) % 3)); b->touched(); ed.changed(); then.setText (thenText()); } };
         then.setTooltip ("What the note does at the end of its path: hold there, go round again, or turn back");
-        freeze.onClick = [this] { if (auto* b = ed.layer()) { b->set (L::pFreeze, b->getBase (L::pFreeze) > 0.5f ? 0.0f : 1.0f); if (b->getBase (L::pCloud) < 5) b->set (L::pCloud, 60); b->touched(); ed.changed(); } };
-        freeze.setTooltip ("Hold the last second and a half for as long as keys are down");
         open.onClick = [this] { ed.showPage (SynsmithEditor::Modulation); };
         by.onClick = [this] { byMenu(); }; by.setTooltip ("Another layer bends this one: it shifts a wave's phase, or shakes a model");
         play.onClick = [this] { voiceMenu(); }; play.setTooltip ("How many notes at once");
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &kindSwitch, &view, &strike, &source, &ampShape, &filterShape, &type, &then, &freeze, &open, &by, &play }) addAndMakeVisible (c);
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &kindSwitch, &view, &strike, &source, &ampShape, &filterShape, &type, &then, &open, &by, &play }) addAndMakeVisible (c);
     }
     juce::String thenText() { auto* b = ed.layer(); return b == nullptr ? juce::String() : "Then  " + b->formatValue (L::pPathMode, b->getBase (L::pPathMode)); }
 
@@ -513,7 +475,7 @@ public:
         const auto c = of (b); const auto letter = c.brighter (0.25f);
         const bool m = b->isModel();
         waves.setVisible (! m); object.setVisible (m); strike.setVisible (m); then.setVisible (! m);
-        kindSwitch.colour = view.colour = strike.colour = freeze.lit = c;
+        kindSwitch.colour = view.colour = strike.colour = c;
         auto dial = [&] (int p, const char* n, const char* tip = "") { auto* d = dials.add (new Dial (ed, { b, p }, n, c)); d->tip = tip; addAndMakeVisible (d); };
         auto cell = [&] (int p, const char* n) { addAndMakeVisible (cells.add (new Cell (ed, { b, p }, n, letter))); };
         if (m)
@@ -527,17 +489,18 @@ public:
             dial (L::pUni, "Unison"); dial (L::pDet, "Detune"); dial (L::pSpread, "Spread"); dial (L::pNoise, "Noise");
         }
         dial (L::pVLevel, "Level"); dial (L::pPan, "Pan"); dial (L::pWidth, "Width"); dial (L::pAVel, "Velocity", "How much playing harder matters");
-        dial (L::pPunch, "Punch", "The first moments lean forward"); dial (L::pCurve, "Curve", "The attack's shape: quick to start, or slow"); dial (L::pPulse, "Pulse", "Beats in time with the song"); dial (L::pPulseRate, "Pulse rate");
-        dial (L::pFCut, "Cutoff"); dial (L::pFRes, "Resonance"); dial (L::pFDrive, "Drive"); dial (L::pFEnv, "Envelope", "How far the envelope opens (or closes) the filter");
-        dial (L::pFKey, "Key follow", "The filter follows the keyboard"); dial (L::pTune, "Tune", "In semitones; Shift for cents"); dial (L::pVGlide, "Glide"); dial (L::pDrift, "Drift", "Never quite still: pitch and voices wander");
-        for (auto& [p, n] : std::initializer_list<std::pair<int, const char*>> { { L::pCloud, "Amount" }, { L::pCSize, "Size" }, { L::pCScatter, "Scatter" }, { L::pCPitch, "Pitch" } }) { auto* d = dials.add (new Dial (ed, { b, p }, n, c, 42, false)); addAndMakeVisible (d); }
+        dial (L::pPunch, "Punch", "The first moments lean forward"); dial (L::pCurve, "Curve", "The attack's shape: quick to start, or slow"); dial (L::pVGlide, "Glide", "How long it takes to slide from one note to the next"); dial (L::pDrift, "Analog", "Like an old circuit: every voice its own tuning, filter and timing, wandering, and a little thicker");
+        dial (L::pFCut, "Cutoff"); dial (L::pFRes, "Resonance"); dial (L::pFEnv, "Envelope", "How far the envelope opens (or closes) the filter"); dial (L::pFKey, "Key follow", "The filter follows the keyboard");
+        dial (L::pFDrive, "Drive", "Dirt on each note by itself, before the filter. Choose which kind beside it"); dial (L::pTune, "Tune", "In semitones. Hold Shift for hundredths"); dial (L::pVBend, "Bend range", "How far the pitch wheel reaches");
+        dirt.set ({ b, L::pDirt }, { b, L::pFDrive }, c); dirt.diceKey = "freq:" + juce::String (li);
         { auto* d = dials.add (new Dial (ed, { b, L::pModAmt }, "Amount", c, 38, false)); addAndMakeVisible (d); }
         cell (L::pAAtk, "A"); cell (L::pADec, "D"); cell (L::pASus, "S"); cell (L::pARel, "R"); cell (L::pEAtk, "A"); cell (L::pEDec, "D"); cell (L::pESus, "S"); cell (L::pERel, "R");
         if (! m) { cell (L::pPathTime, "Path"); cell (L::pPathD, "End"); }
-        for (auto* k : { "timbre", "amp", "freq", "cloud", "moves" }) addAndMakeVisible (tools.add (new Tools (ed, k + at)));
+        for (auto* k : { "timbre", "amp", "freq", "moves" }) addAndMakeVisible (tools.add (new Tools (ed, k + at)));
         // what moves in it (the first three)
         for (auto& r : ed.engine().mods.routes)
-            if (r.target == b->id && lanes.size() < 3 && juce::isPositiveAndBelow (r.param, b->numParams())) addAndMakeVisible (lanes.add (new Lane (ed, r.source, b->getSpecs()[(size_t) r.param].name.toLowerCase().replaceFirstOccurrenceOf (b->getSpecs()[(size_t) r.param].name.substring (0, 1).toLowerCase(), b->getSpecs()[(size_t) r.param].name.substring (0, 1)))));
+            if (r.target == b->id && lanes.size() < 2 && juce::isPositiveAndBelow (r.param, b->numParams())) addAndMakeVisible (lanes.add (new Lane (ed, r.source, b->getSpecs()[(size_t) r.param].name.toLowerCase().replaceFirstOccurrenceOf (b->getSpecs()[(size_t) r.param].name.substring (0, 1).toLowerCase(), b->getSpecs()[(size_t) r.param].name.substring (0, 1)))));
+        rhythm.build();
         words();
         loud.settle(); filter.settle();
         portrait.follow (b, c);
@@ -553,13 +516,12 @@ public:
         const int md = b->getChoice (L::pVMode);
         play.setText (md == 0 ? juce::String (juce::roundToInt (b->getBase (L::pVVoices))) + ", poly" : md == 1 ? "Mono" : "Legato");
         then.setText (thenText());
-        freeze.on = b->getBase (L::pFreeze) > 0.5f;
         ampShape.setText ("Shape"); filterShape.setText ("Shape");
     }
     void tick() override
     {
         auto* b = ed.layer(); if (b == nullptr) return;
-        if (++ticks % 3 == 0) { words(); freeze.repaint(); }
+        if (++ticks % 3 == 0) { words(); dirt.repaint(); }
         loud.settle(); filter.settle();
         portrait.follow (b, of (b));
         const bool sounding = b->liveTime.load() >= 0;
@@ -570,9 +532,9 @@ public:
         for (auto* d : dials) if (d->knob.ok() && (d->knob.block->isModulated (d->knob.param) || ticks % 6 == 0)) d->repaint();
         if (ticks % 6 == 0) for (auto* c : cells) c->repaint();
         for (auto* l : lanes) l->repaint();
-        cloudPic.repaint();
+        rhythm.tick();
     }
-    void forget (rig::Node&) override { dials.clear(); cells.clear(); lanes.clear(); }
+    void forget (rig::Node&) override { dials.clear(); cells.clear(); lanes.clear(); rhythm.forget(); dirt.type = dirt.drive = {}; }
 
     juce::Rectangle<int> column (int i) const { return { 14 + i * 417, 0, i == 2 ? 418 : 407, 558 }; }
     void paint (juce::Graphics& g) override
@@ -580,13 +542,17 @@ public:
         const char* names[] { "Timbre", "Amplitude", "Frequency" };
         for (int i = 0; i < 3; ++i) { card (g, column (i).toFloat()); label (g, names[i], column (i).toFloat().removeFromTop (50).withTrimmedLeft (14), 14, true, col::bright); }
         const auto m = bottom().toFloat(); card (g, m);
-        g.setColour (col::line2); g.fillRect (m.getX() + 407, m.getY(), 1.0f, m.getHeight()); g.fillRect (m.getRight() - 252, m.getY(), 1.0f, m.getHeight());
-        label (g, "Cloud", { m.getX() + 14, m.getY() + 11, 80, 28 }, 14, true, col::bright);
-        label (g, "Moving in this layer", { m.getX() + 421, m.getY() + 11, 200, 28 }, 14, true, col::bright);
+        g.setColour (col::line2); g.fillRect (m.getX() + (float) split, m.getY(), 1.0f, m.getHeight()); g.fillRect (m.getRight() - 252, m.getY(), 1.0f, m.getHeight());
+        label (g, "Moving here", { m.getX() + (float) split + 14, m.getY() + 11, 160, 28 }, 14, true, col::bright);
         label (g, "Layer", { m.getRight() - 238, m.getY() + 11, 100, 28 }, 14, true, col::bright);
         label (g, "Driven by", { m.getRight() - 238, m.getY() + 58, 90, 20 }, 12, false, soft); label (g, "Voices", { m.getRight() - 238, m.getY() + 102, 90, 20 }, 12, false, soft);
-        if (lanes.isEmpty()) label (g, "Nothing yet. Drag a movement onto any knob, or roll the dice.", { m.getX() + 421, m.getY() + 46, 560, 88 }, 12, false, soft, juce::Justification::centred);
+        if (lanes.isEmpty())
+        {
+            const juce::Rectangle<float> r (m.getX() + (float) split + 14, m.getY() + 64, m.getWidth() - (float) split - 280, 20);
+            label (g, "Nothing yet. Drag a movement onto", r, 12, false, soft, juce::Justification::centred); label (g, "any knob, or roll the dice.", r.translated (0, 19), 12, false, soft, juce::Justification::centred);
+        }
     }
+    static constexpr int split = 690;
     juce::Rectangle<int> bottom() const { return { 14, 568, 1252, 146 }; }
     void resized() override
     {
@@ -596,14 +562,16 @@ public:
             const auto c = column (i);
             juce::Rectangle<int> pic (c.getX() + (c.getWidth() - 402) / 2, 50, 402, 274);
             if (i == 0) { waves.setBounds (pic); object.setBounds (pic); } else if (i == 1) loud.setBounds (pic); else filter.setBounds (pic);
-            if (tools.size() < 5) continue;
+            if (tools.size() < 4) continue;
             int r = put (*tools[i], c.getRight() - 10, 9, 58, 32);
             if (i == 0) { r = put (source, r, 9, juce::jmin (150, source.wants()), 32); put (kindSwitch, r, 9, kindSwitch.wants (20), 32); }
             if (i == 1) put (ampShape, r, 9, ampShape.wants(), 32);
             if (i == 2) { r = put (view, r, 9, view.wants (14), 32); r = put (filterShape, r, 9, filterShape.wants(), 32); put (type, r, 9, juce::jmin (82, type.wants()), 32); }
             // the cells under the picture, then two rows of knobs
             const int x0 = c.getX() + 12, w = c.getWidth() - 24;
-            for (int k = 0; k < 8 && i * 8 + k < dials.size(); ++k) dials[i * 8 + k]->setBounds (x0 + (k % 4) * w / 4, 380 + (k / 4) * 88, w / 4, 84);
+            // (the dirt has a picture in place of a knob, beside Drive)
+            for (int k = 0; k < (i == 2 ? 7 : 8) && i * 8 + k < dials.size(); ++k) { const int at = i == 2 && k > 4 ? k + 1 : k; dials[i * 8 + k]->setBounds (x0 + (at % 4) * w / 4, 380 + (at / 4) * 88, w / 4, 84); }
+            if (i == 2) dirt.setBounds (x0 + w / 4 + 2, 470, w / 4 - 4, 74);
             const int cw = (w - 18) / 4;
             if (i > 0) for (int k = 0; k < 4 && (i - 1) * 4 + k < cells.size(); ++k) cells[(i - 1) * 4 + k]->setBounds (x0 + k * (cw + 6), 334, cw, 34);
             else
@@ -613,25 +581,23 @@ public:
             }
         }
         const auto m = bottom();
-        if (tools.size() >= 5)
+        if (tools.size() >= 4)
         {
-            int r = put (*tools[3], m.getX() + 397, m.getY() + 11, 56, 28); put (freeze, r, m.getY() + 11, freeze.wants(), 28);
-            r = put (*tools[4], m.getRight() - 262, m.getY() + 11, 56, 28); put (open, r, m.getY() + 11, open.wants(), 28);
+            const int r = put (*tools[3], m.getRight() - 262, m.getY() + 11, 56, 28); put (open, r, m.getY() + 11, open.wants(), 28);
         }
-        cloudPic.setBounds (m.getX() + 14, m.getY() + 47, 164, 88);
-        for (int k = 0; k < 4 && 24 + k < dials.size(); ++k) dials[24 + k]->setBounds (m.getX() + 184 + k * 53, m.getY() + 56, 53, 66);
-        const int lw = (m.getWidth() - 407 - 252 - 28 - 16) / 3;
-        for (int k = 0; k < lanes.size(); ++k) lanes[k]->setBounds (m.getX() + 421 + k * (lw + 8), m.getY() + 47, lw, 88);
+        rhythm.setBounds (m.withWidth (split));
+        const int lw = (m.getWidth() - split - 252 - 28 - 8) / 2;
+        for (int k = 0; k < lanes.size(); ++k) lanes[k]->setBounds (m.getX() + split + 14 + k * (lw + 8), m.getY() + 47, lw, 88);
         const int right = m.getRight() - 14;
         by.setBounds (right - 134, m.getY() + 51, 90, 34);
-        if (dials.size() > 28) dials[28]->setBounds (right - 42, m.getY() + 42, 48, 58);
+        if (dials.size() > 23) dials[23]->setBounds (right - 42, m.getY() + 42, 48, 58);
         play.setBounds (right - 90, m.getY() + 98, 90, 32);
     }
 
 private:
-    WavePicture waves; ObjectPicture object; LoudPicture loud; FilterPicture filter; CloudPicture cloudPic;
+    WavePicture waves; ObjectPicture object; LoudPicture loud; FilterPicture filter; RhythmPanel rhythm; DirtTile dirt;
     Choose kindSwitch { { "Wave", "Model" }, wave }, view { { "Time", "Spectrum" }, wave }, strike { rig::ModelVoice::exciterNames(), model };
-    Press source { "", true }, ampShape { "Shape", true }, filterShape { "Shape", true }, type { "", true }, then, freeze { "Freeze" }, open { "Open Modulation" }, by { "", true }, play { "", true };
+    Press source { "", true }, ampShape { "Shape", true }, filterShape { "Shape", true }, type { "", true }, then, open { "Open" }, by { "", true }, play { "", true };
     juce::OwnedArray<Dial> dials; juce::OwnedArray<Cell> cells; juce::OwnedArray<Tools> tools; juce::OwnedArray<Lane> lanes;
     int ticks = 0; bool was = false;
     std::unique_ptr<juce::FileChooser> chooser; std::unique_ptr<DrawPad> pad;
@@ -722,7 +688,7 @@ private:
     {
         auto* b = ed.layer(); Shelf::Kind k; auto all = std::make_shared<std::vector<library::Envelope>> (library::envelopes (forFilter));
         k.title = forFilter ? "Filter envelopes" : "Loudness envelopes";
-        k.hint = juce::String (forFilter ? "Point at one to try it on the keys you're holding, click to keep it. Downward ones close the filter." : "Point at one to try it on the keys you're holding, click to keep it. The rhythmic ones beat with the song.") + " Right-click one of yours to remove it.";
+        k.hint = juce::String (forFilter ? "Point at one to try it on the keys you're holding, click to keep it. Downward ones close the filter." : "Point at one to try it on the keys you're holding, click to keep it.") + " Right-click one of yours to remove it.";
         for (auto& e : *all) k.items.push_back ({ e.category, e.name, e.mine });
         const auto now = library::read (*b, forFilter);
         for (auto& e : *all) if (std::abs (e.a - now.a) < e.a * 0.02f + 0.06f && std::abs (e.d - now.d) < e.d * 0.02f + 1 && std::abs (e.s - now.s) < 0.6f && std::abs (e.r - now.r) < e.r * 0.02f + 1) k.current = e.name;
@@ -741,24 +707,22 @@ private:
         w->addTextEditor ("n", "My envelope"); w->addButton ("Keep", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
         w->enterModalState (true, juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer<SoundPage> (this), w, forFilter] (int r) { const auto n = w->getTextEditorContents ("n").trim(); if (r == 1 && safe != nullptr && n.isNotEmpty()) if (auto* b = safe->ed.layer()) { auto e = library::read (*b, forFilter); e.name = n; library::keep (e, forFilter); safe->envelopeShelf (forFilter); } }), true);
     }
-    void filterShelf()
-    {
-        auto* b = ed.layer(); Shelf::Kind k; const auto names = rig::keys::filterTypes();
-        static const std::pair<int, const char*> order[] { { 6, "Low pass" }, { 0, "Low pass" }, { 1, "Low pass" }, { 10, "Low pass" }, { 3, "High and band" }, { 7, "High and band" }, { 2, "High and band" }, { 8, "High and band" }, { 4, "High and band" }, { 9, "High and band" },
-                                                           { 11, "Strange" }, { 12, "Strange" }, { 13, "Strange" }, { 14, "Strange" }, { 15, "Strange" }, { 16, "Strange" }, { 17, "Strange" }, { 18, "Strange" }, { 5, "None" } };
-        k.title = "Filters"; k.hint = "Point at one to try it on the keys you're holding, click to keep it.";
-        for (auto& [i, c] : order) k.items.push_back ({ c, names[i] });
-        k.current = b->formatValue (L::pFType, b->getBase (L::pFType)); k.colour = of (b); k.columns = 4; k.tileH = 88; k.putBack = putBack();
-        auto put = [this] (int i) { if (auto* q = ed.layer()) { q->set (L::pFType, (float) order[i].first); q->touched(); } };
-        k.tryOn = put; k.keep = put;
-        k.draw = [] (juce::Graphics& g, juce::Rectangle<float> r, int i, juce::Colour c)
-        {
-            juce::Path p, f; for (int x = 0; x <= 100; ++x) { const float hz = 40 * std::pow (300.0f, (float) x / 100), db = 20 * std::log10 (juce::jmax (1.0e-3f, FilterPicture::response (order[i].first, hz, 900, 0.55f))); const juce::Point<float> q (r.getX() + r.getWidth() * (float) x / 100, juce::jlimit (r.getY() + 1, r.getBottom(), r.getY() + r.getHeight() * 0.36f - db * r.getHeight() * 0.026f)); if (x == 0) p.startNewSubPath (q); else p.lineTo (q); }
-            f = p; f.lineTo (r.getBottomRight()); f.lineTo (r.getBottomLeft()); f.closeSubPath(); g.setColour (c.withAlpha (0.18f)); g.fillPath (f); g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved));
-        };
-        ed.openShelf (std::make_unique<Shelf> (ed, std::move (k)), shelfArea (2, 780));
-    }
+    void filterShelf() { if (auto* b = ed.layer()) openFilterShelf (ed, { b, L::pFType }, of (b), column (2).getX() - 300); }
 };
+}
+float filterResponse (int type, float f, float fc, float res)
+{
+    const float w = f / fc, k = 2.0f - 1.96f * res; const float den = std::sqrt ((1 - w * w) * (1 - w * w) + k * k * w * w);
+    const float lp = 1 / den, hp = w * w / den, bp = k * w / den;
+    switch (type)
+    {
+        case 0: return lp; case 1: case 10: return lp / std::sqrt ((1 - w * w) * (1 - w * w) + 2 * w * w) ; case 2: return bp; case 8: return bp * bp; case 3: return hp; case 7: return hp * hp * den / std::sqrt ((1 - w * w) * (1 - w * w) + 2 * w * w);
+        case 4: return std::abs (1 - w * w) / den; case 6: return 1 / std::sqrt (1 + w * w); case 9: return 1 + res * 3 * w * 0.7f / std::sqrt ((1 - w * w) * (1 - w * w) + 0.49f * w * w);
+        case 11: case 12: { const float s = type == 11 ? 1.0f : -1.0f, q = res * 0.95f * s, cs = std::cos (6.2832f * w); return std::sqrt ((2 + 2 * cs) / 4) / std::sqrt (juce::jmax (0.02f, 1 + q * q - 2 * q * cs)); }
+        case 18: return 0.15f + std::abs (std::cos (2 * std::atan (w) * 2)) * 0.85f;
+        case 5: return 1;
+        default: { static const float v[5][3] { { 800, 1150, 2900 }, { 400, 1600, 2700 }, { 300, 2300, 3000 }, { 450, 800, 2830 }, { 325, 700, 2530 } }; float s = 0; for (int i = 0; i < 3; ++i) { const float c0 = v[juce::jlimit (0, 4, type - 13)][i] * fc / 1000, u = f / c0, q = 0.18f - 0.12f * res; s += (i == 0 ? 1.0f : i == 1 ? 0.7f : 0.4f) * q * u / std::sqrt ((1 - u * u) * (1 - u * u) + q * q * u * u); } return s * 1.6f; }
+    }
 }
 std::unique_ptr<Page> makeSoundPage (SynsmithEditor& e) { return std::make_unique<SoundPage> (e); }
 } // namespace ts::ui

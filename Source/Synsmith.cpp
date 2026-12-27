@@ -53,6 +53,7 @@ void SynsmithProcessor::setStateInformation (const void* data, int size)
     RigsmithProcessor::setStateInformation (data, size);
     // a project from the old engine has no layers to show: start it on a sound that does
     if (layers::read (engine).layers.empty()) loadSound (0);
+    layers::ensureMaster (engine);
 }
 
 bool SynsmithProcessor::matches (int patch, const Filter& f)

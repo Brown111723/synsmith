@@ -49,7 +49,7 @@ void KnobView::mouseDown (const juce::MouseEvent& e)
         return;
     }
     ed.engine().checkpoint();
-    dragging = true; moved = 0; start = knob.p(); last = e.position;
+    dragging = true; moved = 0; start = knob.p(); last = e.position; fine = e.mods.isShiftDown(); loose = false;
     repaint();
 }
 
@@ -59,8 +59,20 @@ void KnobView::mouseDrag (const juce::MouseEvent& e)
     // measured step by step, so Shift can come and go without a jump
     const float d = (e.position.x - last.x) - (e.position.y - last.y);
     last = e.position;
-    moved += d * (e.mods.isShiftDown() ? 0.0004f : 0.0045f);
-    knob.setP (start + moved);
+    if (e.mods.isShiftDown() != fine) { fine = ! fine; start = knob.p(); moved = 0; loose = ! fine; }
+    if (semitones())
+    {
+        // whole semitones; with Shift, hundredths. (Letting go of Shift keeps the cents until the knob is really turned.)
+        const auto& s = knob.spec(); const float range = s.max - s.min;
+        moved += d * (fine ? 0.01f : 0.14f) / range;
+        const float v = s.fromProportion (juce::jlimit (0.0f, 1.0f, start + moved));
+        if (fine) knob.set (v); else if (! loose || std::abs (moved) * range > 0.8f) { loose = false; knob.set (std::round (v)); }
+    }
+    else
+    {
+        moved += d * (fine ? 0.0004f : 0.0045f);
+        knob.setP (start + moved);
+    }
     ed.changed();
     if (onChange) onChange();
     repaint();
@@ -71,7 +83,8 @@ void KnobView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheel
 {
     if (! knob.ok() || std::abs (w.deltaY) < 1.0e-4f) return;
     const auto& s = knob.spec();
-    if (s.isChoice() || s.decimals == 0 && s.max - s.min < 40) knob.set (juce::jlimit (s.min, s.max, knob.block->getBase (knob.param) + (w.deltaY > 0 ? 1.0f : -1.0f)));
+    if (semitones()) { const float now = knob.block->getBase (knob.param), up = w.deltaY > 0 ? 1.0f : -1.0f; knob.set (juce::jlimit (s.min, s.max, e.mods.isShiftDown() ? now + 0.05f * up : up > 0 ? std::floor (now + 1.001f) : std::ceil (now - 1.001f))); }
+    else if (s.isChoice() || s.decimals == 0 && s.max - s.min < 40) knob.set (juce::jlimit (s.min, s.max, knob.block->getBase (knob.param) + (w.deltaY > 0 ? 1.0f : -1.0f)));
     else knob.setP (knob.p() + w.deltaY * (e.mods.isShiftDown() ? 0.01f : 0.08f));
     ed.changed();
     if (onChange) onChange();
@@ -496,8 +509,6 @@ void drawEnvelope (juce::Graphics& g, juce::Rectangle<float> r, const library::E
     {
         const float x = (float) i / (float) n;
         float v = level (x) * depth;
-        const bool on = x * all < a + d + h;
-        if (e.pulse > 1 && on) { const float per[] { 1.1f, 0.8f, 0.6f, 0.5f, 0.42f, 0.34f, 0.26f, 0.24f, 0.18f, 0.14f, 0.1f }; const float ph = std::fmod (x * all, per[juce::jlimit (0, 10, e.pulseRate)]) / per[juce::jlimit (0, 10, e.pulseRate)]; v *= 1.0f - e.pulse * 0.01f * (1.0f - juce::jmin (1.0f, (1 - ph) * (1 - ph) * 1.25f)); }
         const float y = down ? r.getY() + 2 + v * (r.getHeight() - 4) : r.getBottom() - 1 - v * (r.getHeight() - 3);
         const float px = r.getX() + x * r.getWidth();
         if (i == 0) line.startNewSubPath (px, y); else line.lineTo (px, y);
@@ -543,7 +554,7 @@ juce::String aboutOf (const rig::Modulator& m)
 
 std::pair<juce::String, juce::Colour> placeName (rig::Engine& e, const juce::String& target)
 {
-    if (target == "play") return { "Play page", col::bright };
+    if (target == "play") return { "Blend and macros", col::bright };
     if (auto* m = e.mods.sourceFromTarget (target)) return { nameOf (*m), m->getColour() };
     const auto v = layers::read (e);
     for (int i = 0; i < (int) v.layers.size(); ++i)
@@ -552,6 +563,7 @@ std::pair<juce::String, juce::Colour> placeName (rig::Engine& e, const juce::Str
         if (v.layers[(size_t) i].source->id == target) return { n + layerName (*v.layers[(size_t) i].source), of (v.layers[(size_t) i].source) };
         for (auto* f : v.layers[(size_t) i].fx) if (f->id == target) return { n + f->getName(), soft };
     }
+    if (v.section != nullptr && v.section->id == target) return { "Master", col::bright };
     for (auto* f : v.master) if (f->id == target) return { "Master, " + f->getName(), soft };
     return { "(gone)", col::dim };
 }

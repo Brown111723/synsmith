@@ -3,26 +3,28 @@
 // Synsmith's sounds. Few, and each made to do something nothing else here does. (Format: see Library.h.)
 namespace ts::library
 {
+std::vector<Patch> morePatches();      // Patches2.cpp
+
 const std::vector<Patch>& patches()
 {
     static const char* const IMP = "Impossible instruments"; static const char* const EVO = "Evolving textures"; static const char* const DRN = "Drones and soundscapes";
     static const char* const PAD = "Dark pads"; static const char* const BAS = "Bass and weight"; static const char* const MCH = "Rhythmic machines";
     static const char* const HIT = "Impacts and hits"; static const char* const LEA = "Leads and voices"; static const char* const KEY = "Keys and plucks";
-    static const std::vector<Patch> p {
+    static const std::vector<Patch> first {
     //------------------------------------------------------------------ impossible instruments
     { "Ten Metre Girder", IMP, "A steel beam the length of a bus, bowed at one end. Hold it: the bow bites harder, the steel sags, and it turns into a gong.", "metal,bowed,evolving,huge,dark",
-      { "object=Bowed girder;env=Bowed;attack=700;release=6500;cutoff=7000;fenv=12;fenvelope=Curtain;level=-5;cloud=16;csize=520;cscatter=55",
+      { "object=Bowed girder;env=Bowed;attack=700;release=6500;cutoff=7000;fenv=12;fenvelope=Curtain;level=-5",
         "object=Struck girder;force=62;env=Long ring;level=-9;cutoff=4200;width=130",
         "wave=Dark/Ashen Harmonics;pos=10;pathb=20;pathd=60;patht=22;unison=5;detune=16;env=Slow tide;cutoff=700;ftype=Ladder;tune=-12;level=-15;high=900" },
       "reverb:type=Hall,decay=7,mix=26,damping=55,size=85", "path1:time=40,mode=Once,trigger=Each note,points=.5 .5 .52 .62 .8 .95 .9 .7 .55>L1.morph=.45,L1.force=.18|path2:time=26,points=.5 .7 .4 .3 .6 .5>L1.place=.2,L1.size=-.06|chaos:speed=.3>L1.rough=.18",
       "path=.2 .2 .6 .15 .85 .4 .5 .8 .2 .6;padtime=48;follow=By hand" },
     { "Glass Lung", IMP, "Bowls of glass that breathe: air pushes through them, and they swell and shrink as it goes.", "glass,breath,evolving,fragile,airy",
-      { "object=Glass lung;env=Slow breath;pulse=45;level=-5;cutoff=9000;release=5000",
+      { "object=Glass lung;env=Let it hang;attack=400;beat=Slow breath;rdepth=45;level=-5;cutoff=9000;release=5000",
         "object=Ice bowls;exciter=Breath;tune=12;size=24;ring=14;env=Inhale;sustain=70;level=-12;low=900;width=150;chaos=40",
         "object=Bone flute;tune=-12;morph=55;env=Fog bank;attack=2600;level=-15;high=2200" },
       "reverb:type=Hall,decay=9,mix=34,damping=30,size=90,shimmer=8", "path1:time=15,points=.5 .85 .6 .2 .4 .5>L1.size=.10,L2.size=-.08|lfo2:shape=Sine,rate=0.12>L1.force=.24,L2.force=.2|chaos:speed=.5>L1.earl=.3,L1.earr=-.3,L2.place=.2", "space=10" },
     { "Bridge in the Wind", IMP, "Cables two hundred metres long, sung by the wind. One of them is beginning to fail.", "metal,wind,drone,huge,unstable",
-      { "object=Bowed cable;tune=-12;force=46;env=Fog bank;attack=3000;level=-6;cloud=22;csize=800",
+      { "object=Bowed cable;tune=-12;force=46;env=Fog bank;attack=3000;level=-6",
         "object=Bridge cable;exciter=Breath;force=54;rough=24;env=Slow tide;level=-8;low=180",
         "object=Bridge cable;exciter=Pick;chaos=66;tune=12;env=Long ring;velocity=90;level=-16;low=700" },
       "phaser:rate=.07,depth=60,mix=28|reverb:type=Hall,decay=8,mix=28,damping=48", "path1:time=60,points=.4 .6 .5 .8 .9 .6 .3 .2 .4>L1.force=.3,L2.force=-.25,L1.stiff=.12|lfo2:shape=Drift,rate=.2>L2.place=.3,L1.tune=.004|chaos:speed=.25,wild=80>L1.chaos=.3", "" },
@@ -54,14 +56,14 @@ const std::vector<Patch>& patches()
 
     //------------------------------------------------------------------ evolving textures
     { "Ash Field", EVO, "One wave, folded and drifting, dissolving into a cloud of itself. Two minutes before it comes round again.", "evolving,cloud,dark,cinematic,slow",
-      { "wave=Dark/Buried Saw;pos=16;pathb=30;pathc=52;pathd=22;patht=38;pathm=Back;fold=24;unison=7;detune=26;env=Slow tide;ftype=Ladder;cutoff=900;res=18;fenv=22;fenvelope=Curtain;level=-7;cloud=58;csize=620;cscatter=78;drift=34",
-        "wave=Vocal/Ghost Ee Ah;pos=30;pathd=50;patht=54;pathm=Back;tune=12;unison=4;env=Fog bank;cutoff=2600;level=-15;cloud=70;csize=380;cscatter=90;low=400;width=160",
+      { "wave=Dark/Buried Saw;pos=16;pathb=30;pathc=52;pathd=22;patht=38;pathm=Back;fold=24;unison=7;detune=26;env=Slow tide;ftype=Ladder;cutoff=900;res=18;fenv=22;fenvelope=Curtain;level=-7;drift=34 ~ cloud:mix=58,size=620,scatter=78",
+        "wave=Vocal/Ghost Ee Ah;pos=30;pathd=50;patht=54;pathm=Back;tune=12;unison=4;env=Fog bank;cutoff=2600;level=-15;low=400;width=160 ~ cloud:mix=70,size=380,scatter=90",
         "object=Bowed gong;tune=-12;force=38;env=Dawn;level=-13;high=1400" },
-      "reverb:type=Hall,decay=10,mix=32,damping=46,size=95", "path1:time=120,points=.5 .7 .4 .6 .95 .8 .5 .2 .35 .5>L1.cutoff=.22,L1.fold=.3,L2.pos=.4|path2:time=74>L1.cscatter=.3,L2.csize=.35,L3.morph=-.3|chaos:speed=.12>L1.bendw=.2,L1.pan=.18,L2.pan=-.25",
+      "reverb:type=Hall,decay=10,mix=32,damping=46,size=95", "path1:time=120,points=.5 .7 .4 .6 .95 .8 .5 .2 .35 .5>L1.cutoff=.22,L1.fold=.3,L2.pos=.4|path2:time=74>L1.cloud.scatter=.3,L2.cloud.size=.35,L3.morph=-.3|chaos:speed=.12>L1.bendw=.2,L1.pan=.18,L2.pan=-.25",
       "path=.2 .2 .7 .25 .5 .55 .8 .8 .3 .75;padtime=90" },
     { "Slow Machinery of Weather", EVO, "Pressure systems moving over a flat country. Nothing repeats.", "evolving,noise,wind,slow,cinematic",
       { "wave=Digital/Noise Spectrum Dark;pos=20;pathb=40;pathc=10;pathd=70;patht=47;pathm=Back;noise=32;unison=6;env=Fog bank;ftype=Band 24;cutoff=600;res=34;level=-6;width=170",
-        "wave=Metal/Tam Tam Swell;pos=10;pathd=80;patht=33;pathm=Back;unison=5;env=Slow tide;cutoff=1800;level=-10;cloud=40;csize=900;cscatter=80",
+        "wave=Metal/Tam Tam Swell;pos=10;pathd=80;patht=33;pathm=Back;unison=5;env=Slow tide;cutoff=1800;level=-10",
         "object=Room-sized membrane;exciter=Breath;tune=-12;env=Fog bank;force=36;level=-11;high=300" },
       "reverb:type=Hall,decay=12,mix=34,damping=52", "chaos:speed=.09,wild=90>L1.cutoff=.34,L1.pan=.3,L3.force=.3|path1:time=88>L2.cutoff=.25,L1.res=.2|path2:time=61>L3.size=-.1,L2.bendw=.25", "" },
     { "Rust Blooming", EVO, "A chord oxidising: clean at first, then the edges start to eat inwards.", "evolving,metal,gritty,dark,slow",
@@ -70,23 +72,23 @@ const std::vector<Patch>& patches()
         "object=Cracked bell;exciter=Bow;force=44;env=Dawn;level=-13;low=300" },
       "reverb:type=Plate,decay=5,mix=24,damping=40", "path1:time=30,mode=Once,trigger=Each note,points=0 .1 .25 .5 .8 1>L1.fold=.45,L2.fdrive=.4,L3.chaos=.4,L3.rough=.3|chaos:speed=.3>L1.bendw=.15", "" },
     { "Frozen Choir", EVO, "A choir caught mid-breath and held there. Move the wheel and they lean towards you.", "vocal,cloud,frozen,ghostly,cinematic",
-      { "wave=Vocal/Choir Ah Oh;pos=20;pathb=50;pathc=20;pathd=60;patht=24;pathm=Back;unison=8;detune=30;env=Slow tide;attack=2400;cutoff=4200;cloud=72;csize=700;cscatter=66;level=-8;width=150",
-        "wave=Vocal/Monk Oo;pos=10;tune=-12;pathd=40;patht=35;pathm=Back;unison=5;env=Fog bank;cutoff=1200;level=-10;cloud=36;csize=1100",
+      { "wave=Vocal/Choir Ah Oh;pos=20;pathb=50;pathc=20;pathd=60;patht=24;pathm=Back;unison=8;detune=30;env=Slow tide;attack=2400;cutoff=4200;level=-8;width=150 ~ cloud:mix=72,size=700,scatter=66",
+        "wave=Vocal/Monk Oo;pos=10;tune=-12;pathd=40;patht=35;pathm=Back;unison=5;env=Fog bank;cutoff=1200;level=-10",
         "object=Giant's throat;tune=-24;force=42;rough=30;size=88;env=Dawn;level=-14;high=900" },
-      "reverb:type=Hall,decay=9,mix=32,damping=36", "wheel:>L1.cutoff=.3,L1.harm=.3,L3.level=.3|path1:time=57>L1.cscatter=.3,L2.pos=.4|chaos:speed=.2>L3.stiff=.4,L1.pan=.15", "" },
+      "reverb:type=Hall,decay=9,mix=32,damping=36", "wheel:>L1.cutoff=.3,L1.harm=.3,L3.level=.3|path1:time=57>L1.cloud.scatter=.3,L2.pos=.4|chaos:speed=.2>L3.stiff=.4,L1.pan=.15", "" },
     { "Thousand Small Things", EVO, "A swarm of glass and wire, each one too small to matter.", "cloud,glass,granular,restless,airy",
-      { "object=Ice bowls;env=Long ring;release=3000;ring=3;cloud=95;csize=70;cscatter=100;level=-6;width=170",
-        "object=Rattling links;material=60;tune=12;env=Long ring;cloud=95;csize=45;cscatter=100;cpitch=12;level=-14;low=1200;width=180",
-        "wave=Digital/Granular Grit;pos=10;pathd=90;patht=17;pathm=Back;tune=-12;env=Slow tide;cutoff=1100;level=-14;cloud=60;csize=120" },
-      "delay:mode=Ping-Pong,time=430,feedback=46,mix=20|reverb:type=Hall,decay=6,mix=30,damping=26", "lfo3:shape=S&H,sync=1/8>L1.cpitch=.13|path1:time=36>L1.csize=.35,L2.csize=.3|chaos:speed=.7>L1.morph=.3,L2.pan=.4", "" },
+      { "object=Ice bowls;env=Long ring;release=3000;ring=3;level=-6;width=170 ~ cloud:mix=95,size=70,scatter=100",
+        "object=Rattling links;material=60;tune=12;env=Long ring;level=-14;low=1200;width=180 ~ cloud:mix=95,size=45,scatter=100,pitch=12",
+        "wave=Digital/Granular Grit;pos=10;pathd=90;patht=17;pathm=Back;tune=-12;env=Slow tide;cutoff=1100;level=-14 ~ cloud:mix=60,size=120,scatter=60" },
+      "delay:mode=Ping-Pong,time=430,feedback=46,mix=20|reverb:type=Hall,decay=6,mix=30,damping=26", "lfo3:shape=S&H,sync=1/8>L1.cloud.pitch=.13|path1:time=36>L1.cloud.size=.35,L2.cloud.size=.3|chaos:speed=.7>L1.morph=.3,L2.pan=.4", "" },
     { "Undertow", EVO, "Two low waves pulling against each other. The third layer is what they do to each other.", "evolving,low,phase,dark,tension",
       { "wave=Dark/Velvet Dusk;pos=10;pathd=70;patht=21;pathm=Back;tune=-12;unison=3;detune=14;env=Slow tide;attack=900;cutoff=1400;level=-7",
         "wave=Dark/Hollow Odd;pos=40;pathd=-30;patht=29;pathm=Back;tune=-5;env=Slow tide;modby=Layer 1;modamt=42;cutoff=1900;level=-10",
         "object=Bass wire;exciter=Layer;modby=Layer 2;modamt=50;ring=12;env=Fog bank;level=-10;low=140;width=150" },
       "reverb:type=Hall,decay=6,mix=22,damping=55", "path1:time=43,points=.3 .6 .9 .7 .4 .2 .3>L2.modamt=.45,L1.fold=.3|path2:time=31>L3.place=.4,L2.cutoff=.2", "" },
     { "Signals From Below", EVO, "Something on the seabed is still transmitting.", "digital,evolving,underwater,uneasy,sparse",
-      { "wave=Digital/Spectral Scan;pos=0;pathd=100;patht=9;pathm=Loop;env=Slow breath;pulserate=1/1;pulse=80;ftype=Phaser;cutoff=900;res=55;level=-9;cloud=40;csize=240",
-        "object=Struck pipe;tune=-12;env=Long ring;ring=9;level=-7;cloud=50;csize=900;cscatter=80",
+      { "wave=Digital/Spectral Scan;pos=0;pathd=100;patht=9;pathm=Loop;env=Let it hang;attack=400;beat=Slow breath;rrate=1/1;rdepth=80;ftype=Phaser;cutoff=900;res=55;level=-9",
+        "object=Struck pipe;tune=-12;env=Long ring;ring=9;level=-7",
         "wave=Vocal/Whisper Air;pos=30;noise=20;env=Fog bank;ftype=Band;cutoff=1500;res=40;level=-16;width=170" },
       "delay:mode=Tape,time=750,feedback=58,mix=26,highcut=2600|reverb:type=Hall,decay=8,mix=30,damping=60", "steps:sync=1/4,glide=0,values=.1 .1 .7 .1 .4 .1 .1 .9 .1 .3 .1 .6>L1.cutoff=.4,L1.harm=.25|chaos:speed=.2>L3.cutoff=.35,L3.pan=.5", "" },
 
@@ -105,7 +107,7 @@ const std::vector<Patch>& patches()
       "reverb:type=Hall,decay=7,mix=22,damping=58", "path1:time=64,mode=There and back,points=0 .2 .35 .6 .8 1>L1.cutoff=.3,L3.modamt=.3,L4.level=.2|lfo1:shape=Triangle,rate=.6>L1.level=-.05|chaos:speed=.5,wild=90>L2.cutoff=.4,L2.pos=.4", "" },
     { "Cathedral, Flooded", DRN, "The water came up to the choir stalls. The bells still move with the current.", "drone,bell,underwater,sacred,slow",
       { "object=Cathedral bell;exciter=Breath;tune=-12;force=36;env=Fog bank;level=-6;material=60",
-        "wave=Dark/Funeral Organ;pos=20;pathd=50;patht=40;pathm=Back;unison=4;env=Fog bank;attack=4000;cutoff=700;level=-9;cloud=30;csize=1200",
+        "wave=Dark/Funeral Organ;pos=20;pathd=50;patht=40;pathm=Back;unison=4;env=Fog bank;attack=4000;cutoff=700;level=-9",
         "object=Bowed gong;tune=-24;env=Dawn;level=-11;high=600" },
       "chorus:rate=.12,depth=70,mix=40|reverb:type=Hall,decay=14,mix=38,damping=62,size=100", "path1:time=66>L1.force=.3,L2.cutoff=.22|chaos:speed=.1>L1.place=.4,L1.earl=.3,L3.morph=-.4", "" },
     { "Nobody On The Ridge", DRN, "Wind over wire fences at four in the morning.", "drone,wind,sparse,lonely,string",
@@ -130,21 +132,21 @@ const std::vector<Patch>& patches()
         "wave=Dark/Sub Octaves;pos=20;tune=-12;env=Slow tide;attack=600;cutoff=260;level=-9;high=220",
         "object=War drum;exciter=Bow;force=36;ring=9;env=Slow tide;level=-14;low=90;high=1200" },
       "reverb:type=Hall,decay=4,mix=18,damping=62", "path1:time=28>L1.fold=.25,L1.cutoff=.1|chaos:speed=.2>L3.place=.4", "" },
-    { "Ghost Of A String Section", PAD, "Forty players, none of them still here.", "strings,ghostly,cinematic,melancholy,bowed",
-      { "object=Bowed cable;morph=20;size=36;material=74;force=48;rough=30;env=Bowed;attack=520;release=1700;level=-7;cloud=44;csize=420;cscatter=50;width=140",
-        "object=Bowed cable;morph=8;size=20;tune=12;force=36;rough=36;env=Bowed;attack=900;release=1900;level=-14;pan=-24;cloud=30",
+    { "Ghost Of A String Section", "Strings", "Forty players, none of them still here.", "strings,ghostly,cinematic,melancholy,bowed",
+      { "object=Bowed cable;morph=20;size=36;material=74;force=48;rough=30;env=Bowed;attack=520;release=1700;level=-7;width=140",
+        "object=Bowed cable;morph=8;size=20;tune=12;force=36;rough=36;env=Bowed;attack=900;release=1900;level=-14;pan=-24",
         "wave=Dark/Reed Stack;pos=40;pathd=30;patht=12;pathm=Back;unison=6;detune=30;env=Slow tide;attack=900;cutoff=1900;level=-12" },
       "reverb:type=Hall,decay=5.5,mix=30,damping=40", "lfo1:shape=Sine,rate=5.1>L1.tune=.0016,L2.tune=.002|path2:time=18>L1.force=.2,L2.force=.22|random:>L1.place=.1", "" },
     { "Phosphorescence", PAD, "Pale light moving under dark water.", "pad,glass,bright,fragile,shimmer",
-      { "wave=Metal/Glass Partial;pos=10;pathb=40;pathc=20;pathd=70;patht=14;pathm=Back;unison=6;detune=18;env=Slow tide;attack=1100;cutoff=5200;level=-9;cloud=38;csize=300",
+      { "wave=Metal/Glass Partial;pos=10;pathb=40;pathc=20;pathd=70;patht=14;pathm=Back;unison=6;detune=18;env=Slow tide;attack=1100;cutoff=5200;level=-9",
         "object=Ice bowls;exciter=Bow;tune=12;force=26;env=Dawn;attack=2400;level=-13;width=160",
         "wave=Dark/Even Glow;pos=20;tune=-12;unison=4;env=Slow tide;cutoff=900;level=-10" },
       "reverb:type=Shimmer,decay=7,mix=30,shimmer=22,damping=34", "path1:time=33>L1.cutoff=.2,L2.force=.25|chaos:speed=.3>L1.pan=.2,L2.pan=-.3", "" },
     { "Warm Machine Dream", PAD, "What the server room dreams about.", "pad,electric,warm,evolving,digital",
       { "wave=Digital/PD Resonant;pos=10;pathb=50;pathc=30;pathd=80;patht=22;pathm=Back;unison=5;detune=16;env=Slow tide;attack=1200;ftype=LP 24;cutoff=1300;res=20;level=-8",
-        "wave=Digital/8-Bit Choir;pos=30;tune=12;unison=6;detune=26;env=Fog bank;cutoff=2000;level=-14;cloud=46;csize=260",
+        "wave=Digital/8-Bit Choir;pos=30;tune=12;unison=6;detune=26;env=Fog bank;cutoff=2000;level=-14",
         "object=Garage spring;exciter=Breath;force=34;ring=16;env=Dawn;level=-14;low=250" },
-      "phaser:rate=.09,depth=55,mix=30|reverb:type=Hall,decay=5,mix=24", "lfo1:shape=Sine,sync=1/4,depth=60>L1.cutoff=.05|path1:time=41>L1.harm=.35,L2.csize=.3,L1.cutoff=.15", "" },
+      "phaser:rate=.09,depth=55,mix=30|reverb:type=Hall,decay=5,mix=24", "lfo1:shape=Sine,sync=1/4,depth=60>L1.cutoff=.05|path1:time=41>L1.harm=.35,L1.cutoff=.15", "" },
 
     //------------------------------------------------------------------ bass and weight
     { "Downward Pull", BAS, "The bass under everything on a bad night. Mono, driven, and it slides.", "bass,distorted,aggressive,mono,industrial",
@@ -175,30 +177,30 @@ const std::vector<Patch>& patches()
 
     //------------------------------------------------------------------ rhythmic machines
     { "Tank Factory", MCH, "Hold one key and the line starts up.", "rhythmic,industrial,metal,heavy,aggressive",
-      { "object=Anchor chain;tune=-12;exciter=Bow;env=Tank tread;level=-5;ring=1.2",
-        "wave=Aggressive/Cut Fold;pos=20;pathd=60;patht=2;pathm=Loop;tune=-12;env=Engine;ftype=LP 24;cutoff=1900;res=34;fdrive=70;level=-3",
-        "object=Struck girder;exciter=Layer;modby=Layer 2;modamt=70;env=Heartbeat;level=-9;ring=3" },
+      { "object=Anchor chain;tune=-12;exciter=Bow;env=Machine;beat=Tank tread;level=-5;ring=1.2",
+        "wave=Aggressive/Cut Fold;pos=20;pathd=60;patht=2;pathm=Loop;tune=-12;env=Machine;beat=Engine;ftype=LP 24;cutoff=1900;res=34;fdrive=70;level=-3",
+        "object=Struck girder;exciter=Layer;modby=Layer 2;modamt=70;env=Machine;beat=Heartbeat;level=-9;ring=3" },
       "punish:amount=46,drive=80,mode=Smash,tone=62|reverb:type=Plate,decay=1.6,mix=13", "steps:sync=1/16,values=1 .2 .5 .2 .9 .1 .6 .3 1 .2 .4 .7 .3 .9 .2 .5>L2.cutoff=.35,L1.place=.3|path1:sync=8 bars>L2.fold=.35,L3.modamt=.3", "" },
     { "Closer Than The Pulse", MCH, "A slow mechanical heartbeat with too much blood in it.", "rhythmic,low,industrial,dark,electric",
-      { "wave=Digital/PD Saw Pulse;pos=20;pathd=50;patht=8;pathm=Back;tune=-12;env=Heartbeat;ftype=Ladder;cutoff=864;res=40;fdrive=50;level=-5",
-        "object=War drum;exciter=Layer;modby=Layer 1;modamt=80;tune=-12;env=Heartbeat;level=-7",
-        "wave=Digital/Static Bloom;noise=30;env=Flutter;pulserate=1/16;ftype=Band;cutoff=5400;res=40;level=-19;low=1200;width=170" },
+      { "wave=Digital/PD Saw Pulse;pos=20;pathd=50;patht=8;pathm=Back;tune=-12;env=Machine;beat=Heartbeat;ftype=Ladder;cutoff=864;res=40;fdrive=50;level=-5",
+        "object=War drum;exciter=Layer;modby=Layer 1;modamt=80;tune=-12;env=Machine;beat=Heartbeat;level=-7",
+        "wave=Digital/Static Bloom;noise=30;env=Machine;beat=Flutter;rrate=1/16;ftype=Band;cutoff=5400;res=40;level=-19;low=1200;width=170" },
       "delay:mode=Tape,time=375,feedback=34,mix=14|punish:amount=26,drive=44", "lfo1:shape=Sine,sync=1/2>L1.cutoff=.2|path1:sync=16 bars>L1.res=.3,L1.harm=.35,L3.cutoff=.3", "" },
     { "Fear The Sequence", MCH, "Sixteen steps of filtered steel. Hold a low note and walk forward.", "rhythmic,sequence,aggressive,metal,electric",
-      { "wave=Aggressive/Sync Saw Sweep;pos=20;tune=-12;unison=3;detune=14;env=Engine;ftype=LP 24;cutoff=1152;res=44;fdrive=52;fenv=0;level=-5",
-        "object=Struck pipe;exciter=Layer;modby=Layer 1;modamt=66;ring=2.5;env=Engine;pulserate=1/8.;level=-9;low=200;width=140",
-        "wave=Dark/Sub Octaves;tune=-24;env=Tank tread;pulserate=1/8;cutoff=170;level=-11;high=140" },
+      { "wave=Aggressive/Sync Saw Sweep;pos=20;tune=-12;unison=3;detune=14;env=Machine;beat=Engine;ftype=LP 24;cutoff=1152;res=44;fdrive=52;fenv=0;level=-5",
+        "object=Struck pipe;exciter=Layer;modby=Layer 1;modamt=66;ring=2.5;env=Machine;beat=Engine;rrate=1/8.;level=-9;low=200;width=140",
+        "wave=Dark/Sub Octaves;tune=-24;env=Machine;beat=Tank tread;rrate=1/8;cutoff=170;level=-11;high=140" },
       "delay:mode=Ping-Pong,time=281,feedback=30,mix=14|punish:amount=30,drive=48", "steps:sync=1/16,glide=10,values=.9 .1 .4 .1 .7 .2 1 .1 .3 .8 .1 .5 .2 1 .3 .6>L1.cutoff=.5,L1.pos=.4|path1:sync=8 bars>L1.res=.2,L2.modamt=.25,L1.fold=.3", "" },
     { "Clockwork Lungs", MCH, "Bellows and escapements. It breathes in triplets.", "rhythmic,breath,mechanical,odd,organic",
-      { "object=Iron flue;env=Triplet gate;rough=60;level=-7",
-        "object=Bone marimba;exciter=Layer;modby=Layer 1;modamt=70;env=Triplet gate;ring=2;level=-9",
-        "object=Rattling links;env=Flutter;exciter=Breath;tune=12;level=-15;low=900;width=160" },
+      { "object=Iron flue;env=Machine;beat=Triplet gate;rough=60;level=-7",
+        "object=Bone marimba;exciter=Layer;modby=Layer 1;modamt=70;env=Machine;beat=Triplet gate;ring=2;level=-9",
+        "object=Rattling links;env=Machine;beat=Flutter;exciter=Breath;tune=12;level=-15;low=900;width=160" },
       "reverb:type=Room,decay=1.8,mix=18", "steps:sync=1/8 T,values=.8 .2 .5 .9 .3 .6>L1.stiff=.4,L2.place=.4|chaos:speed=.6>L3.force=.3,L3.pan=.4", "" },
     { "Swarm Protocol", MCH, "Thirty-second notes from an insect with a budget.", "rhythmic,digital,restless,aggressive,cloud",
-      { "wave=Digital/Data Burst;pos=0;pathd=100;patht=1.5;pathm=Loop;unison=4;env=Flutter;ftype=Comb +;cutoff=900;res=66;level=-8",
-        "wave=Digital/Pulse Train;pos=30;tune=-12;env=Engine;ftype=LP 24;cutoff=1620;res=30;fdrive=44;level=-7",
-        "object=Tin skin;env=Triplet gate;exciter=Breath;level=-14;cloud=60;csize=40;cscatter=100;width=170" },
-      "reverb:type=Plate,decay=1.4,mix=14", "lfo3:shape=S&H,sync=1/16>L1.cutoff=.35|steps:sync=1/8,values=.3 .8 .5 1 .2 .6 .9 .4>L2.cutoff=.35|path1:sync=4 bars>L1.res=.2,L3.csize=.4", "" },
+      { "wave=Digital/Data Burst;pos=0;pathd=100;patht=1.5;pathm=Loop;unison=4;env=Machine;beat=Flutter;ftype=Comb +;cutoff=900;res=66;level=-8",
+        "wave=Digital/Pulse Train;pos=30;tune=-12;env=Machine;beat=Engine;ftype=LP 24;cutoff=1620;res=30;fdrive=44;level=-7",
+        "object=Tin skin;env=Machine;beat=Triplet gate;exciter=Breath;level=-14;width=170 ~ cloud:mix=60,size=40,scatter=100" },
+      "reverb:type=Plate,decay=1.4,mix=14", "lfo3:shape=S&H,sync=1/16>L1.cutoff=.35|steps:sync=1/8,values=.3 .8 .5 1 .2 .6 .9 .4>L2.cutoff=.35|path1:sync=4 bars>L1.res=.2,L3.cloud.size=.4", "" },
 
     //------------------------------------------------------------------ impacts and hits
     { "The Door Of The Vault", HIT, "Forty tonnes, closing.", "impact,metal,huge,low,cinematic",
@@ -210,7 +212,7 @@ const std::vector<Patch>& patches()
     { "Sky Falls Once", HIT, "A tam-tam the size of the sky, a drum the size of the ground.", "impact,gong,huge,cinematic,long",
       { "object=Tam-tam;size=70;force=96;env=Detonation;decay=9000;release=7000;level=-2;width=150",
         "object=Room-sized membrane;tune=-12;env=Detonation;level=-4;high=400",
-        "object=Bowed gong;env=Reverse;attack=60;decay=9000;sustain=0;release=6000;force=70;level=-13;cloud=60;csize=700;cscatter=90" },
+        "object=Bowed gong;env=Reverse;attack=60;decay=9000;sustain=0;release=6000;force=70;level=-13 ~ cloud:mix=60,size=700,scatter=90" },
       "reverb:type=Hall,decay=10,mix=32,damping=44", "velocity:>L1.force=.25|path1:time=12,mode=Once,trigger=Each note,points=.5 .45 .35 .2 .1 0>L1.size=-.07,L1.cutoff=.1", "" },
     { "Chain Reaction", HIT, "One hit sets off the next.", "impact,rattling,metal,aggressive,short",
       { "object=Anchor chain;env=Anvil;chaos=74;level=-6;punch=60",
@@ -237,7 +239,7 @@ const std::vector<Patch>& patches()
     { "Possessed Radio", LEA, "Two stations, one of them not on the dial.", "lead,digital,vocal,distorted,uneasy",
       { "wave=Vocal/Robot Vowels;pos=20;patha=0;pathb=60;pathc=-10;pathd=50;patht=2.2;pathm=Loop;env=Slab;ftype=Band 24;cutoff=1400;res=34;fdrive=60;vmode=Mono;glide=60;level=-7",
         "wave=Vocal/Demon Vox;pos=40;env=Slab;tune=-12;modby=Layer 1;modamt=46;ftype=Vowel I;cutoff=900;res=40;vmode=Mono;glide=60;level=-9",
-        "wave=Digital/Static Bloom;noise=40;env=Flutter;pulserate=1/16T;ftype=HP 12;cutoff=2400;level=-22;width=170" },
+        "wave=Digital/Static Bloom;noise=40;env=Machine;beat=Flutter;rrate=1/16T;ftype=HP 12;cutoff=2400;level=-22;width=170" },
       "crusher:bits=9,down=3,mix=40|delay:mode=Digital,time=310,feedback=40,mix=18", "lfo3:shape=S&H,sync=1/8>L1.harm=.35,L2.modamt=.3|chaos:speed=1>L1.cutoff=.2,L1.tune=.003", "" },
     { "Cathedral Mouth", LEA, "One enormous voice. It does not need words.", "voice,vocal,huge,sacred,cinematic",
       { "object=Giant's throat;size=58;force=52;rough=26;chaos=26;env=Bowed;attack=260;release=1500;level=-5",
@@ -264,9 +266,17 @@ const std::vector<Patch>& patches()
     { "Pluck Of The Deep", KEY, "Short, dark and a little seasick.", "pluck,low,dark,rhythmic,warm",
       { "wave=Dark/Low Resonance;pos=40;pathd=-30;patht=.6;unison=3;detune=16;env=Hammer;decay=700;release=350;ftype=Ladder;cutoff=500;res=28;fenv=62;fenvelope=Pluck;punch=30;level=-5",
         "object=Gut and bone;env=Anvil;level=-9",
-        "wave=Metal/Glass Partial;tune=12;env=Needle;decay=260;level=-18;cloud=60;csize=160;cscatter=70" },
+        "wave=Metal/Glass Partial;tune=12;env=Needle;decay=260;level=-18 ~ cloud:mix=60,size=160,scatter=70" },
       "delay:mode=Ping-Pong,time=375,feedback=38,mix=20|reverb:type=Hall,decay=3,mix=18", "lfo2:shape=Drift,rate=.4>L1.tune=.003,L1.cutoff=.08|random:>L1.pos=.2", "" },
     };
-    return p;
+    // all of it, a kind at a time
+    static const std::vector<Patch> all = []
+    {
+        std::vector<Patch> in (first), out; for (auto& x : morePatches()) in.push_back (x);
+        for (auto* c : { "Impossible instruments", "Evolving textures", "Drones and soundscapes", "Dark pads", "Strings", "Bass and weight", "Loops and beats", "Rhythmic machines", "Impacts and hits", "Leads and voices", "Keys and plucks" })
+            for (auto& x : in) if (juce::String (x.category) == c) out.push_back (x);
+        return out;
+    }();
+    return all;
 }
 } // namespace ts::library

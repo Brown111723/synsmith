@@ -17,6 +17,11 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
     int card0 = -1, part = 0; float lastX = 0;      // 1 level, 2 low, 3 high
     juce::Rectangle<float> slot (int i) const { return { 14.0f + (float) i * 315.5f, 10.0f, 305.5f, 79.0f }; }
     juce::Rectangle<float> bar (int i, bool range) const { const auto r = slot (i); return { r.getX() + 57, r.getY() + (range ? 53.0f : 35.0f), 152, range ? 14.0f : 8.0f }; }
+    juce::Rectangle<float> led (int i) const { return juce::Rectangle<float> (26, 26).withCentre ({ slot (i).getX() + 18.5f, slot (i).getY() + 18.0f }); }
+    int overLed = -1;
+    void toggle (int i) { auto v = layers::read (ed.engine()); if (! juce::isPositiveAndBelow (i, (int) v.layers.size())) return; ed.engine().checkpoint(); layers::setMuted (v.layers[(size_t) i], ! layers::muted (v.layers[(size_t) i])); ed.changed(); repaint(); }
+    void mouseMove (const juce::MouseEvent& e) override { int o = -1; for (int i = 0; i < ed.layerCount(); ++i) if (led (i).contains (e.position)) o = i; if (o != overLed) { overLed = o; setMouseCursor (o >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); repaint(); } }
+    void mouseExit (const juce::MouseEvent&) override { overLed = -1; repaint(); }
     static float hzToP (float hz) { return std::log (juce::jlimit (20.0f, 20000.0f, hz) / 20.0f) / std::log (1000.0f); }
     static juce::String hz (float v) { return v >= 1000 ? juce::String (v / 1000, v < 10000 && std::abs (v / 1000 - std::round (v / 1000)) > 0.05f ? 1 : 0) + "k" : juce::String (juce::roundToInt (v)); }
     void refresh() { const int n = ed.layerCount(); for (int i = 0; i < 4; ++i) { tools[i]->setVisible (i < n); tools[i]->setBounds (slot (i).toNearestInt().withTrimmedLeft (305 - 56).withSize (52, 26).translated (0, 5)); } repaint(); }
@@ -27,8 +32,13 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
         {
             const auto& ly = v.layers[(size_t) i]; auto* b = ly.source; const bool on = i == ed.proc.selectedLayer, mute = layers::muted (ly); const auto r = slot (i); const auto c = mute ? col::dim : of (b);
             card (g, r, 10, on ? juce::Colour (0xff20262E) : col::card); g.setColour (on ? c : col::line2); g.drawRoundedRectangle (r.reduced (0.75f), 10, 1.5f);
-            auto top = r.reduced (14, 8).removeFromTop (20).withTrimmedRight (52); g.setColour (c); g.fillEllipse (top.getX(), top.getCentreY() - 4.5f, 9, 9); top.removeFromLeft (17);
-            const auto name = juce::String (i + 1) + "  " + layerName (*b); label (g, name, top, 13, true, col::bright); top.removeFromLeft (juce::jmin (top.getWidth() - 40, widthOf (name, 13, true) + 8)); label (g, mute ? "Muted" : b->isModel() ? "Model" : "Wave", top, 11, true, c);
+            auto top = r.reduced (14, 8).removeFromTop (20).withTrimmedRight (52); {
+                // the light: lit when the layer sounds, an empty ring when it is off. Click it.
+                const auto l = juce::Rectangle<float> (9, 9).withCentre (led (i).getCentre());
+                if (overLed == i) { g.setColour (of (b).withAlpha (0.28f)); g.fillEllipse (l.expanded (5)); }
+                g.setColour (mute ? soft : c); if (mute) g.drawEllipse (l.reduced (0.75f), 1.5f); else g.fillEllipse (l);
+            } top.removeFromLeft (17);
+            const auto name = juce::String (i + 1) + "  " + layerName (*b); label (g, name, top, 13, true, col::bright); top.removeFromLeft (juce::jmin (top.getWidth() - 40, widthOf (name, 13, true) + 8)); label (g, mute ? "Off" : b->isModel() ? "Model" : "Wave", top, 11, true, c);
             auto a = bar (i, false); label (g, "Level", { r.getX() + 14, a.getCentreY() - 8, 40, 16 }, 11, false, soft); g.setColour (well); g.fillRoundedRectangle (a, 4);
             const Knob lv { b, L::pVLevel }; g.setColour (c); g.fillRoundedRectangle (a.withWidth (juce::jmax (4.0f, a.getWidth() * lv.p())), 4);
             const float out = juce::jmin (1.0f, b->liveOut.load() * 1.6f); if (out > 0.01f) { g.setColour (col::bright.withAlpha (0.5f)); g.fillRoundedRectangle (a.withWidth (juce::jmax (2.0f, a.getWidth() * lv.p() * std::sqrt (out))).withSizeKeepingCentre (juce::jmax (2.0f, a.getWidth() * lv.p() * std::sqrt (out)), 2).withX (a.getX()), 1); }
@@ -44,6 +54,7 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
         const int i = at (e.position), n = ed.layerCount(); card0 = -1; part = 0; if (i < 0 || i > n) return;
         if (i == n) { ed.engine().checkpoint(); const int k = layers::addLayer (ed.engine()); ed.changed(); if (k >= 0) ed.selectLayer (k); return; }
         if (e.mods.isPopupMenu()) { menu (i); return; }
+        if (led (i).contains (e.position)) { toggle (i); return; }
         card0 = i; lastX = e.position.x; auto* b = ed.layer (i);
         if (bar (i, false).expanded (4, 5).contains (e.position)) { part = 1; ed.engine().checkpoint(); mouseDrag (e); }
         else if (const auto a = bar (i, true); a.expanded (6, 4).contains (e.position)) { const float p = (e.position.x - a.getX()) / a.getWidth(); part = std::abs (p - hzToP (b->getBase (L::pLow))) < std::abs (p - hzToP (b->getBase (L::pHigh))) ? 2 : 3; ed.engine().checkpoint(); }
@@ -60,12 +71,13 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
         const int i = at (e.position); auto* b = i >= 0 && i < ed.layerCount() ? ed.layer (i) : nullptr; if (b == nullptr) return;
+        if (led (i).contains (e.position)) return;
         if (bar (i, true).expanded (6, 4).contains (e.position)) { b->set (L::pLow, 20); b->set (L::pHigh, 20000); b->touched(); } else if (! bar (i, false).expanded (4, 5).contains (e.position)) ed.showPage (Sound); ed.changed(); repaint();
     }
     void menu (int i)
     {
         juce::PopupMenu m; auto v = layers::read (ed.engine()); auto& ly = v.layers[(size_t) i]; const bool mute = layers::muted (ly); juce::Component::SafePointer<SynsmithEditor> s (&ed);
-        m.addItem (mute ? "Unmute" : "Mute", [s, i, mute] { if (s != nullptr) { auto w = layers::read (s->engine()); if (i < (int) w.layers.size()) { s->engine().checkpoint(); layers::setMuted (w.layers[(size_t) i], ! mute); s->changed(); } } });
+        m.addItem (mute ? "Turn on" : "Turn off", [s, i, mute] { if (s != nullptr) { auto w = layers::read (s->engine()); if (i < (int) w.layers.size()) { s->engine().checkpoint(); layers::setMuted (w.layers[(size_t) i], ! mute); s->changed(); } } });
         m.addItem ("Copy", [s, i] { if (s != nullptr) if (auto* b = s->layer (i)) copied() = b->toState(); });
         m.addItem ("Paste over this", copied().isValid(), false, [s, i] { if (s != nullptr) if (auto* b = s->layer (i)) { s->engine().checkpoint(); auto c = copied().createCopy(); c.setProperty ("id", juce::String (b->id), nullptr); b->fromState (c); b->touched(); s->changed(); s->rebuild(); } });
         m.addSeparator(); m.addItem ("Remove this layer", v.layers.size() > 1, false, [s, i] { if (s != nullptr) { s->engine().checkpoint(); layers::removeLayer (s->engine(), i); s->changed(); s->selectLayer (juce::jmax (0, i - 1)); } });
@@ -75,7 +87,8 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
     juce::String getTooltip() override
     {
         const auto p = getMouseXYRelative().toFloat(); const int i = at (p); if (i < 0) return {}; if (i >= ed.layerCount()) return i == ed.layerCount() ? "Another layer: up to four" : "";
-        return bar (i, false).expanded (4, 5).contains (p) ? "Level" : bar (i, true).expanded (6, 4).contains (p) ? "The range of frequencies this layer keeps. Drag either end; double-click for all of it." : "Click to work on it, double-click to open it, right-click for mute, copy, remove";
+        if (led (i).contains (p)) return layers::muted (layers::read (ed.engine()).layers[(size_t) i]) ? "This layer is off. Click to turn it on." : "Click to turn this layer off.";
+        return bar (i, false).expanded (4, 5).contains (p) ? "Level" : bar (i, true).expanded (6, 4).contains (p) ? "The range of frequencies this layer keeps. Drag either end; double-click for all of it." : "Click to work on it, double-click to open it, right-click for copy, remove";
     }
 };
 
@@ -93,7 +106,7 @@ SynsmithEditor::SynsmithEditor (SynsmithProcessor& p) : AudioProcessorEditor (p)
         for (auto& c : library::categories()) { juce::PopupMenu s; for (int i = 0; i < (int) all.size(); ++i) if (c == all[(size_t) i].category) s.addItem (all[(size_t) i].name, true, proc.sound->getIndex() == i, [this, i] { load (i); }); m.addSubMenu (c, s); }
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&name).withMinimumWidth (240));
     };
-    static const char* names[] { "Browse", "Play", "Sound", "Modulation", "Effects" };
+    static const char* names[] { "Browse", "Master", "Sound", "Modulation", "Effects" };
     for (int i = 0; i < numPages; ++i) { auto* t = tabs.add (new Tab (names[i])); t->onClick = [this, i] { showPage (i); }; content.addAndMakeVisible (t); }
     everything = std::make_unique<Tools> (*this, "all"); content.addAndMakeVisible (*everything);
     strip = std::make_unique<Strip> (*this); content.addAndMakeVisible (*strip);
@@ -109,6 +122,7 @@ SynsmithEditor::SynsmithEditor (SynsmithProcessor& p) : AudioProcessorEditor (p)
     if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) k = juce::jlimit (0.6f, 1.0f, juce::jmin ((float) d->userArea.getWidth() * 0.94f / W, (float) (d->userArea.getHeight() - 60) * 0.94f / H));
     setSize ((int) (W * k), (int) (H * k));
     setWantsKeyboardFocus (true);
+    layers::ensureMaster (engine());
     rebuild(); showPage (Play);
     engine().addListener (this);
     startTimerHz (30);
@@ -125,6 +139,7 @@ juce::String SynsmithEditor::signature() const
     auto add = [&s] (const rig::Node* n) { s << n->id << ":" << juce::String::toHexString ((juce::pointer_sized_int) n) << ";"; };
     for (auto& l : v.layers) { add (l.source); s << (l.source->isModel() ? "m" : "w"); for (auto* f : l.fx) add (f); }
     for (auto* f : v.master) add (f);
+    if (v.section != nullptr) add (v.section);
     for (auto& r : proc.engine.mods.routes) s << r.source << ">" << r.target << "." << r.param << ";";
     return s;
 }

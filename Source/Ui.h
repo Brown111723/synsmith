@@ -38,7 +38,7 @@ struct Knob
     void set (float v) const { block->set (param, v); block->touched(); }
 };
 
-/** Dragging any knob: up / right turns it up, Shift for fine, double-click for its default, a right-click menu with
+/** Dragging any knob: up / right turns it up, Shift for fine (without it, pitches land on whole semitones), double-click for its default, a right-click menu with
     modulation, typing a value in; drop a movement on it to have it moved. */
 class KnobView : public juce::Component, public juce::DragAndDropTarget, public juce::TooltipClient
 {
@@ -66,6 +66,8 @@ public:
 protected:
     bool dragging = false, over = false;
     float start = 0, moved = 0;
+    bool fine = false, loose = false;
+    bool semitones() const { return knob.ok() && knob.spec().unit == "st" && knob.spec().max - knob.spec().min >= 12.0f; }
     juce::Point<float> last;
     std::unique_ptr<juce::TextEditor> box;
 };
@@ -226,7 +228,7 @@ private:
 
 /** Draws one modelled object in a rectangle (its morph, size and how hard it rings). */
 void drawObject (juce::Graphics&, juce::Rectangle<float>, const rig::ModelVoice::Settings&, juce::Colour, double time, float ringing, bool small);
-/** Draws an ADSR (and its pulse) as a thumbnail. */
+/** Draws an ADSR as a thumbnail. */
 void drawEnvelope (juce::Graphics&, juce::Rectangle<float>, const library::Envelope&, bool filter, juce::Colour);
 
 //==============================================================================

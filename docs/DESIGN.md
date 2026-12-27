@@ -7,17 +7,23 @@ Rigsmith provides the engine (chains, splits, undo, effects, modulation). Three 
 - `Engine/Model.*` - `ModelVoice`, one modelled object. Bars, bells, skins and springs are 48 resonances, each twice a
   hair apart; strings and pipes are waveguides. A bigger object has more of its tones below the note, and settles on
   whole ones so it stays in tune. Loud gongs push energy up into their high modes; loose things rattle and land twice.
-- `Engine/Layer.*` - `LayerBlock`, one layer: a wave or a model, amplitude, filter, range, pulse, cloud. Layers leave
-  their sound on `RigBuses::layers` for the ones they drive.
+- `Engine/Layer.*` - `LayerBlock`, one layer: a wave or a model, amplitude, dirt (`Dirt.h`), filter, range, rhythm. Layers
+  leave their sound on `RigBuses::layers` for the ones they drive.
+- `Engine/Rhythm.*` - `RhythmPlayer`: sixteen steps that gate the sound or strike the held keys again. Every chunk each
+  layer, and the master, leaves its *own* pattern on `RigBuses::patterns`; a follower reads its target's own pattern, so
+  two layers that follow each other can't chase their tails.
+- `Engine/Master.*` - `MasterBlock`, after the layers' split and before the effects (dirt, filter, tape, glue, rhythm; and
+  how the layers are played, which goes to them over `RigBuses::playing`), and `CloudBlock`, the grain cloud as an effect.
 - `Engine/Modulation.*` - sources beyond the guitar rig's (paths, chaos, velocity, wheel, pressure, key, random), and
   `PlayBlock` (the pad and the macros). Macros add to what modulation does; they never move a knob.
 
 ## Synsmith
 
-- `Library.*`, `Patches.cpp` - the sounds as text, envelopes, objects. `LibraryTrims.inc` is written by the tests.
+- `Library.*`, `Patches.cpp`, `Patches2.cpp` - the sounds as text, envelopes, rhythms, objects. `LibraryTrims.inc` is written by the tests.
 - `SynsmithDice.*` - every dice, by key. A rolled layer is rendered before and after and brought back to its loudness.
 - `Preview.*` - one note of one layer, offline: the pictures and the dice use it.
-- `Ui.*` (controls, the shelf, the portrait), `SoundPage`, `MotionPages` (Play, Modulation), `EffectsPage`,
+- `Ui.*` (controls, the shelf, the portrait), `SoundPage`, `MotionPages` (Master, Modulation), `MasterParts` (rhythm panel,
+  dirt and filter shelves, lights), `EffectsPage`,
   `SynsmithEditor` (window, layer strip, Browse). Drawn at 1280 x 880 and scaled.
 
 ## Rules

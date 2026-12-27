@@ -120,7 +120,7 @@ static std::vector<Envelope> mine (bool filter)
         if (t.size() < 10) continue;
         Envelope e; e.category = "Mine"; e.name = t[0]; e.mine = true;
         e.a = t[1].getFloatValue(); e.d = t[2].getFloatValue(); e.s = t[3].getFloatValue(); e.r = t[4].getFloatValue();
-        e.curve = t[5].getFloatValue(); e.punch = t[6].getFloatValue(); e.pulse = t[7].getFloatValue(); e.pulseRate = t[8].getIntValue(); e.amount = t[9].getFloatValue();
+        e.curve = t[5].getFloatValue(); e.punch = t[6].getFloatValue(); e.amount = t[9].getFloatValue();
         out.push_back (e);
     }
     return out;
@@ -130,7 +130,7 @@ static void writeMine (const std::vector<Envelope>& v, bool filter)
 {
     juce::String s;
     for (auto& e : v)
-        s << e.name.replaceCharacter ('\t', ' ') << "\t" << e.a << "\t" << e.d << "\t" << e.s << "\t" << e.r << "\t" << e.curve << "\t" << e.punch << "\t" << e.pulse << "\t" << e.pulseRate << "\t" << e.amount << "\n";
+        s << e.name.replaceCharacter ('\t', ' ') << "\t" << e.a << "\t" << e.d << "\t" << e.s << "\t" << e.r << "\t" << e.curve << "\t" << e.punch << "\t0\t5\t" << e.amount << "\n";
     minesFile (filter).getParentDirectory().createDirectory();
     minesFile (filter).replaceWithText (s);
 }
@@ -151,7 +151,6 @@ void forget (const juce::String& name, bool filter)
 
 std::vector<Envelope> envelopes (bool filter)
 {
-    // rates: 0 1/1, 1 1/2, 2 1/4., 3 1/4, 4 1/8., 5 1/8, 6 1/8T, 7 1/16., 8 1/16, 9 1/16T, 10 1/32
     static const std::vector<Envelope> loud {
         { "Struck", "Needle", 0.1f, 90, 0, 60, 0, 60 }, { "Struck", "Hammer", 0.1f, 420, 0, 260, 0, 45 }, { "Struck", "Anvil", 0.5f, 1400, 0, 900, 0, 70 }, { "Struck", "Door slam", 1, 240, 12, 500, 0, 85 },
         { "Struck", "Long ring", 0.5f, 9000, 0, 6000, 0, 20 }, { "Struck", "Detonation", 0.1f, 3200, 8, 3800, 0, 100 },
@@ -159,16 +158,16 @@ std::vector<Envelope> envelopes (bool filter)
         { "Held", "Tight bass", 0.8f, 340, 82, 60, 0, 30 }, { "Held", "Let it hang", 8, 1200, 85, 5200 },
         { "Swells", "Slow tide", 3800, 2400, 86, 6500, 40 }, { "Swells", "Dawn", 9000, 4000, 90, 12000, 55 }, { "Swells", "Reverse", 1400, 120, 0, 90, 100 }, { "Swells", "Riser", 7800, 200, 100, 140, 100 },
         { "Swells", "Inhale", 1900, 1500, 30, 2600, 20 }, { "Swells", "Fog bank", 6000, 9000, 60, 16000, 10 },
-        { "Rhythmic", "Engine", 2, 400, 100, 160, 0, 20, 85, 8 }, { "Rhythmic", "Tank tread", 1, 400, 100, 200, 0, 45, 92, 5 }, { "Rhythmic", "Heartbeat", 3, 500, 100, 300, 0, 30, 88, 3 },
-        { "Rhythmic", "Triplet gate", 1, 300, 100, 140, 0, 25, 90, 6 }, { "Rhythmic", "Slow breath", 400, 900, 95, 2600, 0, 0, 62, 0 }, { "Rhythmic", "Flutter", 6, 300, 95, 300, 0, 0, 70, 10 } };
+        { "Struck", "Click", 0.1f, 28, 0, 20, 0, 80 }, { "Struck", "Thud", 0.3f, 180, 0, 140, 0, 60 }, { "Struck", "Slab drop", 0.1f, 2200, 0, 2400, 0, 90 }, { "Struck", "Reverb tail", 0.5f, 5200, 0, 5200, 0, 40 },
+        { "Held", "Machine", 2, 400, 100, 170, 0, 30 }, { "Held", "Stab", 1, 260, 40, 180, 0, 60 }, { "Held", "Tremolando", 90, 700, 82, 700, 10 } };
     static const std::vector<Envelope> filt {
-        { "Bites", "Snap", 0.1f, 130, 0, 90, 0, 0, 0, 5, 70 }, { "Bites", "Pluck", 0.5f, 420, 0, 260, 0, 0, 0, 5, 60 }, { "Bites", "Acid bite", 0.5f, 240, 12, 120, 0, 0, 0, 5, 85 }, { "Bites", "Bark", 14, 300, 28, 200, 0, 0, 0, 5, 65 },
-        { "Bites", "Chew", 60, 180, 10, 220, 0, 0, 0, 5, 75 }, { "Bites", "Knock", 0.1f, 40, 0, 40, 0, 0, 0, 5, 100 },
-        { "Opens", "Curtain", 2600, 1800, 80, 2400, 0, 0, 0, 5, 60 }, { "Opens", "Sunrise", 9000, 4000, 90, 9000, 0, 0, 0, 5, 70 }, { "Opens", "Yawn", 900, 1600, 35, 1800, 0, 0, 0, 5, 60 }, { "Opens", "Furnace door", 340, 2600, 45, 900, 0, 0, 0, 5, 80 },
-        { "Opens", "Late bloom", 5200, 900, 100, 3000, 0, 0, 0, 5, 50 }, { "Opens", "Riser", 7800, 300, 100, 200, 0, 0, 0, 5, 95 },
-        { "Closes", "Sinking", 1, 5200, 0, 4000, 0, 0, 0, 5, 60 }, { "Closes", "Dying light", 40, 12000, 6, 9000, 0, 0, 0, 5, 75 }, { "Closes", "Shut", 1, 700, 0, 300, 0, 0, 0, 5, -70 }, { "Closes", "Undertow", 2200, 5000, 20, 6000, 0, 0, 0, 5, -55 },
-        { "Closes", "Duck", 0.5f, 380, 0, 200, 0, 0, 0, 5, -90 },
-        { "Still", "Flat", 1, 100, 100, 300, 0, 0, 0, 5, 0 }, { "Still", "Lift", 1, 100, 100, 400, 0, 0, 0, 5, 30 }, { "Still", "After the key", 1, 100, 50, 6000, 0, 0, 0, 5, 45 } };
+        { "Bites", "Snap", 0.1f, 130, 0, 90, 0, 0, 70 }, { "Bites", "Pluck", 0.5f, 420, 0, 260, 0, 0, 60 }, { "Bites", "Acid bite", 0.5f, 240, 12, 120, 0, 0, 85 }, { "Bites", "Bark", 14, 300, 28, 200, 0, 0, 65 },
+        { "Bites", "Chew", 60, 180, 10, 220, 0, 0, 75 }, { "Bites", "Knock", 0.1f, 40, 0, 40, 0, 0, 100 },
+        { "Opens", "Curtain", 2600, 1800, 80, 2400, 0, 0, 60 }, { "Opens", "Sunrise", 9000, 4000, 90, 9000, 0, 0, 70 }, { "Opens", "Yawn", 900, 1600, 35, 1800, 0, 0, 60 }, { "Opens", "Furnace door", 340, 2600, 45, 900, 0, 0, 80 },
+        { "Opens", "Late bloom", 5200, 900, 100, 3000, 0, 0, 50 }, { "Opens", "Riser", 7800, 300, 100, 200, 0, 0, 95 },
+        { "Closes", "Sinking", 1, 5200, 0, 4000, 0, 0, 60 }, { "Closes", "Dying light", 40, 12000, 6, 9000, 0, 0, 75 }, { "Closes", "Shut", 1, 700, 0, 300, 0, 0, -70 }, { "Closes", "Undertow", 2200, 5000, 20, 6000, 0, 0, -55 },
+        { "Closes", "Duck", 0.5f, 380, 0, 200, 0, 0, -90 },
+        { "Still", "Flat", 1, 100, 100, 300, 0, 0, 0 }, { "Still", "Lift", 1, 100, 100, 400, 0, 0, 30 }, { "Still", "After the key", 1, 100, 50, 6000, 0, 0, 45 } };
     auto v = filter ? filt : loud;
     for (auto& e : mine (filter)) v.push_back (e);
     return v;
@@ -187,7 +186,7 @@ void apply (rig::LayerBlock& b, const Envelope& e, bool filter)
     using L = rig::LayerBlock;
     if (filter) { b.set (L::pEAtk, e.a); b.set (L::pEDec, e.d); b.set (L::pESus, e.s); b.set (L::pERel, e.r); b.set (L::pFEnv, e.amount); return; }
     b.set (L::pAAtk, e.a); b.set (L::pADec, e.d); b.set (L::pASus, e.s); b.set (L::pARel, e.r);
-    b.set (L::pCurve, e.curve); b.set (L::pPunch, e.punch); b.set (L::pPulse, e.pulse); b.set (L::pPulseRate, (float) e.pulseRate);
+    b.set (L::pCurve, e.curve); b.set (L::pPunch, e.punch);
 }
 
 Envelope read (const rig::LayerBlock& b, bool filter)
@@ -197,8 +196,105 @@ Envelope read (const rig::LayerBlock& b, bool filter)
     e.category = "Mine"; e.mine = true;
     if (filter) { e.a = b.getBase (L::pEAtk); e.d = b.getBase (L::pEDec); e.s = b.getBase (L::pESus); e.r = b.getBase (L::pERel); e.amount = b.getBase (L::pFEnv); return e; }
     e.a = b.getBase (L::pAAtk); e.d = b.getBase (L::pADec); e.s = b.getBase (L::pASus); e.r = b.getBase (L::pARel);
-    e.curve = b.getBase (L::pCurve); e.punch = b.getBase (L::pPunch); e.pulse = b.getBase (L::pPulse); e.pulseRate = juce::roundToInt (b.getBase (L::pPulseRate));
+    e.curve = b.getBase (L::pCurve); e.punch = b.getBase (L::pPunch);
     return e;
+}
+
+//==============================================================================
+static juce::File rhythmsFile() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Synsmith").getChildFile ("Rhythms.txt"); }
+static std::vector<Rhythm> myRhythms()
+{
+    std::vector<Rhythm> out;
+    juce::StringArray lines; lines.addLines (rhythmsFile().loadFileAsString());
+    for (auto& l : lines)
+    {
+        const auto t = juce::StringArray::fromTokens (l, "\t", "");
+        if (t.size() < 10) continue;
+        out.push_back ({ "Mine", t[0], t[1], t[2], t[3], t[4].getIntValue() == 1, t[5].getFloatValue(), t[6].getFloatValue(), t[7].getFloatValue(), t[8].getFloatValue(), t[9].getFloatValue(), true });
+    }
+    return out;
+}
+static void writeRhythms (const std::vector<Rhythm>& v)
+{
+    juce::String s;
+    for (auto& x : v) s << x.name.replaceCharacter ('\t', ' ') << "\t" << x.steps << "\t" << x.notes << "\t" << x.rate << "\t" << (x.strike ? 1 : 0) << "\t" << x.swing << "\t" << x.length << "\t" << x.shape << "\t" << x.chance << "\t" << x.depth << "\n";
+    rhythmsFile().getParentDirectory().createDirectory(); rhythmsFile().replaceWithText (s);
+}
+void keep (const Rhythm& x) { auto v = myRhythms(); v.erase (std::remove_if (v.begin(), v.end(), [&] (auto& y) { return y.name.equalsIgnoreCase (x.name); }), v.end()); v.push_back (x); writeRhythms (v); }
+void forgetRhythm (const juce::String& n) { auto v = myRhythms(); v.erase (std::remove_if (v.begin(), v.end(), [&] (auto& y) { return y.name.equalsIgnoreCase (n); }), v.end()); writeRhythms (v); }
+
+std::vector<Rhythm> rhythms()
+{
+    static const std::vector<Rhythm> shelf {
+        // chopped: the sound goes on underneath
+        { "Pulses", "Engine", "1 .7 .85 .7", "", "1/16", false, 0, 80, 60 }, { "Pulses", "Tank tread", "1 .8", "", "1/8", false, 0, 78, 55 }, { "Pulses", "Heartbeat", "1 .7 0 0 0 0 0 0", "", "1/8", false, 20, 90, 60 },
+        { "Pulses", "Triplet gate", "1 .6 .8", "", "1/8T", false, 0, 62, 30 }, { "Pulses", "Slow breath", "1", "", "1/1", false, 0, 100, 88, 100, 70 }, { "Pulses", "Flutter", "1 .6", "", "1/32", false, 0, 70, 45, 100, 85 }, { "Pulses", "Sidechain", "0 .5 .85 1", "", "1/16", false, 0, 100, 0 },
+        { "Machines", "Press room", "1 0 0 .6 0 .3 1 0 0 .6 0 0 1 .4 .4 0", "", "1/16", false, 0, 70, 30 }, { "Machines", "Conveyor", "1 .2 .5 .2 .7 .2 .5 .2", "", "1/16", false, 0, 60, 20 }, { "Machines", "Rail yard", "1 1 0 1 1 0 .6 0", "", "1/16", false, 0, 55, 40 },
+        { "Machines", "Turbine", ".1 .2 .3 .4 .5 .6 .7 .8 .9 1 .8 .6 .4 .3 .2 .1", "", "1/16", false, 0, 100, 0 }, { "Machines", "Slammed door", "1 0 0 0 0 0 0 0 0 0 .7 0 0 0 0 0", "", "1/16", false, 0, 100, 80 }, { "Machines", "Relay", "1 1 1 0 1 1 0 1 1 1 0 0 1 0 1 0", "", "1/32", false, 0, 50, 0 },
+        { "Broken", "Limp", "1 0 .6 0 .9 0 0", "", "1/16", false, 0, 80, 35 }, { "Broken", "Five legs", "1 .3 .8 .3 0", "", "1/16", false, 0, 70, 30 }, { "Broken", "Stumble", "1 0 0 .8 0 0 .9 0 .5 .5 0", "", "1/16", false, 0, 75, 30 },
+        { "Broken", "Bad wiring", "1 .4 .6 .2 .7 .5 .3 .6 .9 .3 .5 .2 .8 .6 .4 .7", "", "1/16", false, 0, 45, 10, 35 }, { "Broken", "Distress call", "1 0 1 0 1 0 0 1 1 1 0 0 1 0 1 0", "", "1/16", false, 0, 90, 0 }, { "Broken", "Skipping record", "1 1 1 1 0 0 0 .5", "", "1/32", false, 0, 70, 0 },
+        // struck: the held keys are played again on every step
+        { "Beats", "Four to the floor", "1 0 0 0", "", "1/16", true, 0, 90 }, { "Beats", "Off beat", "0 0 1 0", "", "1/16", true, 0, 60 }, { "Beats", "Back beat", "0 0 0 0 1 0 0 0", "", "1/16", true, 0, 90 },
+        { "Beats", "Half time", "1 0 0 0 0 0 0 0 0 0 .5 0 0 0 0 0", "", "1/16", true, 0, 100 }, { "Beats", "Doom", "1 0 0 .7 0 0 1 0 0 0 1 0 0 .6 0 0", "", "1/16", true, 0, 100 }, { "Beats", "March", "1 0 .4 .4 .8 0 .4 0", "", "1/16", true, 0, 80 },
+        { "Beats", "Hats", ".9 .3 .6 .3", "", "1/16", true, 12, 40 }, { "Beats", "Loose hats", "1 .4 .7 .5 .9 .3 .8 .6 1 .4 .6 .5 .9 .5 .7 .8", "", "1/16", true, 22, 40, 30, 60 }, { "Beats", "Double time", "1 .5 .7 .5", "", "1/32", true, 0, 60 }, { "Beats", "Tresillo", "1 0 0 .8 0 0 .9 0", "", "1/16", true, 0, 80 },
+        { "War drums", "Gallop", "1 0 .6 .7", "", "1/16", true, 0, 80 }, { "War drums", "Trailer", "1 0 0 0 .5 0 .6 0 1 0 0 .7 .4 .5 .7 .9", "", "1/16", true, 0, 90 }, { "War drums", "Six feet", "1 0 .4 .7 .4 .4", "", "1/8", true, 0, 90 }, { "War drums", "Taiko line", "1 .3 .3 .8 .3 .3 .9 .3 1 .3 .3 .8 .5 .6 .8 1", "", "1/16", true, 0, 80 },
+        { "War drums", "Seven eight", "1 0 .5 0 .9 0 .4 .6 0 .9 0 .5 .4 .6", "", "1/16", true, 0, 80 }, { "War drums", "Ratchet", "1 .8 .6 .5 .4 .3 .2 0 0 0 0 0 1 .7 .9 0", "", "1/32", true, 0, 60 }, { "War drums", "Roll in", ".1 .15 .2 .25 .3 .35 .4 .45 .5 .55 .6 .7 .75 .8 .9 1", "", "1/16", true, 0, 70 }, { "War drums", "Quintuplet walk", "1 .4 .7 .4 .5", "", "1/8", true, 0, 80 },
+        // with notes: one key plays the line
+        { "Lines", "Doom riff", "1 0 .8 0 1 0 0 .8 0 .9 0 .8 1 0 .7 0", "0 0 0 0 1 0 0 0 0 -2 0 0 3 0 1 0", "1/8", true, 0, 85 }, { "Lines", "Octaves", "1 .6 .8 .6", "0 12 0 12", "1/16", true, 0, 55 }, { "Lines", "Crawl", "1 .5 .7 .5 .9 .5 .7 .5", "0 0 1 0 0 3 1 0", "1/16", true, 0, 60 },
+        { "Lines", "Descent", "1 .7 .8 .7 .9 .7 .8 .7", "12 11 8 7 5 3 1 0", "1/8", true, 0, 80 }, { "Lines", "Fifth wheel", "1 .6 .6 .9 .6 .6 .8 .6", "0 7 12 0 7 12 0 7", "1/16", true, 0, 60 }, { "Lines", "Drop tune", "1 1 0 1 1 0 1 0 1 1 0 1 0 1 1 0", "0 0 0 0 0 0 1 0 0 0 0 -2 0 -2 1 0", "1/16", true, 0, 55 }, { "Lines", "Toms down", "1 0 .9 0 .9 0 1 .8", "12 0 7 0 3 0 0 0", "1/16", true, 0, 90 } };
+    auto v = shelf;
+    for (auto& x : myRhythms()) v.push_back (x);
+    return v;
+}
+
+void apply (rig::Block& b, int base, const Rhythm& x)
+{
+    using R = rig::RhythmIds;
+    const auto s = juce::StringArray::fromTokens (x.steps, " ", ""), n = juce::StringArray::fromTokens (x.notes, " ", "");
+    if (dynamic_cast<rig::LayerBlock*> (&b) != nullptr) { b.set (base + R::On, 1); b.set (base + R::From, 0); }
+    b.set (base + R::Mode, x.strike ? 1.0f : 0.0f); b.set (base + R::Rate, (float) juce::jmax (0, rig::rhythmRates().indexOf (x.rate))); b.set (base + R::Steps, (float) juce::jlimit (1, 16, s.size()));
+    b.set (base + R::Swing, x.swing); b.set (base + R::Depth, x.depth); b.set (base + R::Length, x.length); b.set (base + R::Shape, x.shape); b.set (base + R::Chance, x.chance);
+    // past its end a pattern goes on as it began, for when the Steps knob makes it longer
+    for (int i = 0; i < 16; ++i) { b.set (base + R::L1 + i, s[i % juce::jmax (1, s.size())].getFloatValue()); b.set (base + R::P1 + i, n.isEmpty() ? 0.0f : n[i % n.size()].getFloatValue()); }
+}
+
+Rhythm readRhythm (const rig::Block& b, int base)
+{
+    using R = rig::RhythmIds;
+    Rhythm x; x.category = "Mine"; x.mine = true;
+    juce::StringArray s, n; bool any = false;
+    const int steps = juce::jlimit (1, 16, juce::roundToInt (b.getBase (base + R::Steps)));
+    for (int i = 0; i < steps; ++i) { s.add (juce::String (b.getBase (base + R::L1 + i), 2)); const int p = juce::roundToInt (b.getBase (base + R::P1 + i)); any = any || p != 0; n.add (juce::String (p)); }
+    x.steps = s.joinIntoString (" "); if (any) x.notes = n.joinIntoString (" ");
+    x.rate = rig::rhythmRates()[juce::roundToInt (b.getBase (base + R::Rate))]; x.strike = b.getBase (base + R::Mode) > 0.5f;
+    x.swing = b.getBase (base + R::Swing); x.length = b.getBase (base + R::Length); x.shape = b.getBase (base + R::Shape); x.chance = b.getBase (base + R::Chance); x.depth = b.getBase (base + R::Depth);
+    return x;
+}
+
+/** "beat", "steps", "notes" and "follow" in a patch: true if it was one of those. */
+static bool rhythmWord (rig::Block& b, int base, const juce::String& id, const juce::String& v, juce::StringArray* problems, const juce::String& at)
+{
+    using R = rig::RhythmIds;
+    const auto t = juce::StringArray::fromTokens (v, " ", "");
+    if (id == "beat")
+    {
+        for (auto& x : rhythms()) if (! x.mine && x.name.equalsIgnoreCase (v)) { apply (b, base, x); return true; }
+        if (problems != nullptr) problems->add (at + ": no rhythm '" + v + "'");
+        return true;
+    }
+    if (id == "steps") { b.set (base + R::Steps, (float) t.size()); for (int i = 0; i < 16; ++i) b.set (base + R::L1 + i, t[i % t.size()].getFloatValue()); return true; }
+    if (id == "notes") { for (int i = 0; i < 16; ++i) b.set (base + R::P1 + i, t[i % t.size()].getFloatValue()); return true; }
+    if (id == "follow") { b.set (base + R::On, 1); kit::set (b, "rfrom", v, problems, at); return true; }
+    return false;
+}
+
+/** The knobs of a section of the master are named, so it is on. */
+static const char* sectionOf (const juce::String& id)
+{
+    static const std::map<juce::String, const char*> m { { "dirt", "dirton" }, { "drive", "dirton" }, { "tone", "dirton" }, { "dirtmix", "dirton" }, { "ftype", "filteron" }, { "cutoff", "filteron" }, { "res", "filteron" }, { "fenv", "filteron" },
+        { "warble", "tapeon" }, { "flutter", "tapeon" }, { "age", "tapeon" }, { "hiss", "tapeon" }, { "drops", "tapeon" }, { "squeeze", "glueon" }, { "weight", "glueon" }, { "mono", "glueon" }, { "width", "glueon" },
+        { "vmode", "playon" }, { "glide", "playon" }, { "analog", "playon" }, { "tune", "playon" } };
+    const auto it = m.find (id); return it == m.end() ? nullptr : it->second;
 }
 
 //==============================================================================
@@ -258,19 +354,30 @@ std::unique_ptr<rig::Chain> build (rig::Engine& e, int index, juce::StringArray*
                 if (! ok && problems != nullptr) problems->add (at + ": no envelope '" + v + "'");
             }
         }
-        for (auto& [id, v] : kv) if (id != "wave" && id != "object" && id != "env" && id != "fenvelope") kit::set (b, id, v, problems, at);
+        for (auto& [id, v] : kv) if (id != "wave" && id != "object" && id != "env" && id != "fenvelope" && ! rhythmWord (b, rig::LayerBlock::pRhythm, id, v, problems, at)) kit::set (b, id, v, problems, at);
         kit::effects (*branch->chain, e, t.fromFirstOccurrenceOf ("~", false, false), problems, at);
         split->branches.push_back (std::move (branch));
     }
     auto* sp = split.get();
     c->nodes.push_back (std::move (split));
+    {
+        auto node = e.createNode (rig::NodeType::Master);
+        auto& m = *dynamic_cast<rig::MasterBlock*> (node.get());
+        for (auto& [id, v] : kit::list (p.master, ";"))
+        {
+            if (const auto* on = sectionOf (id)) m.set (m.indexOf (on), 1);
+            if (id == "fenvelope") { for (auto& x : envelopes (true)) if (! x.mine && x.name.equalsIgnoreCase (v)) { m.set (rig::MasterBlock::pEAtk, x.a); m.set (rig::MasterBlock::pEDec, x.d); m.set (rig::MasterBlock::pESus, x.s); m.set (rig::MasterBlock::pERel, x.r); m.set (rig::MasterBlock::pFEnv, x.amount); } continue; }
+            if (! rhythmWord (m, rig::MasterBlock::pRhythm, id, v, problems, juce::String (p.name) + " > master")) kit::set (m, id, v, problems, juce::String (p.name) + " > master");
+        }
+        c->nodes.push_back (std::move (node));
+    }
     kit::effects (*c, e, p.fx, problems, p.name);
     // the level: on the last drive after the layers if there is one (what goes into it changes its sound), else on them
     if (const float db = trim (p.name); std::abs (db) > 0.01f)
     {
         rig::Block* out = nullptr; int param = -1;
         for (auto& n : c->nodes)
-            if (auto* b = dynamic_cast<rig::Block*> (n.get()); b != nullptr && b->getCategory() == rig::Category::Drive)
+            if (auto* b = dynamic_cast<rig::Block*> (n.get()); b != nullptr && b->getType() != rig::NodeType::Master && b->getCategory() == rig::Category::Drive)
                 for (auto* id : { "out", "level" }) if (const int i = b->indexOf (id); i >= 0) { out = b; param = i; break; }
         float left = db;
         if (out != nullptr) { const float was = out->getBase (param); out->set (param, was + db); left -= out->getBase (param) - was; }
@@ -285,11 +392,11 @@ void applyMoves (rig::Engine& e, int index, juce::StringArray* problems)
     const auto& p = patches()[(size_t) juce::jlimit (0, (int) patches().size() - 1, index)];
     const juce::String where (p.name);
     auto complain = [&] (const juce::String& s) { if (problems != nullptr) problems->add (where + ": " + s); };
-    std::vector<rig::LayerBlock*> layers; std::vector<rig::Block*> fx;
+    std::vector<rig::LayerBlock*> layers; std::vector<rig::Block*> fx; std::vector<rig::Chain*> chains; rig::Block* section = nullptr;
     for (auto& n : e.getRoot().nodes)
     {
-        if (auto* sp = dynamic_cast<rig::Split*> (n.get())) { for (auto& b : sp->branches) if (! b->chain->nodes.empty()) if (auto* l = dynamic_cast<rig::LayerBlock*> (b->chain->nodes.front().get())) layers.push_back (l); }
-        else if (auto* b = dynamic_cast<rig::Block*> (n.get())) fx.push_back (b);
+        if (auto* sp = dynamic_cast<rig::Split*> (n.get())) { for (auto& b : sp->branches) if (! b->chain->nodes.empty()) if (auto* l = dynamic_cast<rig::LayerBlock*> (b->chain->nodes.front().get())) { layers.push_back (l); chains.push_back (b->chain.get()); } }
+        else if (auto* b = dynamic_cast<rig::Block*> (n.get())) { if (b->getType() == rig::NodeType::Master) section = b; else fx.push_back (b); }
     }
     {
         const juce::ScopedLock sl (e.getLock());
@@ -335,10 +442,21 @@ void applyMoves (rig::Engine& e, int index, juce::StringArray* problems)
         }
         for (auto& [target, amount] : kit::list (rest.fromFirstOccurrenceOf (">", false, false), ","))
         {
-            const auto a = target.upToFirstOccurrenceOf (".", false, false), pid = target.fromFirstOccurrenceOf (".", false, false);
+            const auto a = target.upToFirstOccurrenceOf (".", false, false); auto pid = target.fromFirstOccurrenceOf (".", false, false);
             rig::Block* b = nullptr;
             if (a == "play") b = &play;
-            else if (a.startsWith ("L") && juce::isPositiveAndBelow (a.substring (1).getIntValue() - 1, (int) layers.size())) b = layers[(size_t) (a.substring (1).getIntValue() - 1)];
+            else if (a == "master") b = section;
+            else if (a.startsWith ("L") && juce::isPositiveAndBelow (a.substring (1).getIntValue() - 1, (int) layers.size())) 
+            {
+                const auto k = (size_t) (a.substring (1).getIntValue() - 1);
+                b = layers[k];
+                // "L1.cloud.size": an effect on the layer
+                if (pid.contains ("."))
+                {
+                    b = nullptr; const auto kind = pid.upToFirstOccurrenceOf (".", false, false); pid = pid.fromFirstOccurrenceOf (".", false, false);
+                    for (auto& n : chains[k]->nodes) if (auto* f = dynamic_cast<rig::Block*> (n.get()); f != nullptr && b == nullptr && rig::nodeTypeToString (f->getType()) == kind) b = f;
+                }
+            }
             else if (a.startsWith ("fx") && juce::isPositiveAndBelow (a.substring (2).getIntValue() - 1, (int) fx.size())) b = fx[(size_t) (a.substring (2).getIntValue() - 1)];
             else if (ids.count (a) > 0) b = &e.mods.source (ids.at (a));
             const int i = b != nullptr ? b->indexOf (pid) : -1;

@@ -5,7 +5,7 @@
 namespace ts
 {
 /** Synsmith's dice, away from its window (so the app and the tests roll the same way). Keys:
-      "timbre:<layer>" "amp:<layer>" "freq:<layer>" "cloud:<layer>" "moves:<layer>" (what moves in it), "layer:<layer>" (all of those),
+      "timbre:<layer>" "amp:<layer>" "freq:<layer>" "rhythm:<layer>" "moves:<layer>" (what moves in it), "layer:<layer>" (all of those), "mdirt" "mfilter" "mtape" "mglue" "mplay" "mrhythm" (the master section),
       "mod:<source>" (a movement's shape), "moves" (every movement and what it moves), "blend" (the pad's path), "macros",
       "route:<block>:<knob>" (how far one is pushed), "fxchain" (master) "fxchain:<layer>" "fx:<id>".
     A locked key is left alone, by itself and as part of anything bigger. Tuning, range and voices never roll, and a rolled layer comes back as loud

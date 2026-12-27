@@ -5,7 +5,7 @@ glass that breathes, cables singing in the wind, waves that take two minutes to 
 heavy, slowly moving music - game and film scores, industrial, metal. It runs as a VST3 instrument and a standalone
 app.
 
-**Version 0.1 is a fresh start.** Projects and presets from Synsmith 1.x don't carry over.
+**Version 0 is a fresh start.** Projects and presets from Synsmith 1.x don't carry over.
 
 ## Four layers, each one thing
 
@@ -17,11 +17,21 @@ A sound is up to four layers. Each is one **wave** or one **modelled object**, s
 - **Frequency** - the note's real frequencies over time, with the filter's own ADSR as the edge between bright and
   dark, and the range the layer keeps. Or the same as a spectrum
 
-Under them, what belongs to the whole layer: a **cloud** of grains made of its own sound (which can be frozen), what
-moves in it, and another layer to drive it.
+Under them, what belongs to the whole layer: its **rhythm**, what moves in it, and another layer to drive it. **Dirt**
+comes in eight kinds and works on each note by itself, so a chord stays a chord however hard it is driven. **Analog**
+makes every voice a little different: its tuning, its filter, its timing.
 
-**Browsers with pictures** for waves, objects, loudness envelopes, filter envelopes and filters. Point at one to try
+**Browsers with pictures** for waves, objects, rhythms, dirts, loudness envelopes, filter envelopes and filters. Point at one to try
 it on the keys you're holding, click to keep it. Draw your own wave, load a file, keep your own envelopes.
+
+## Rhythm
+
+Every layer has up to sixteen steps, each with a level and a pitch. **Gate** chops the sound. **Strike** plays the keys
+you hold again on every step, so one key is a beat, and four layers are a drummer. Give the layers different numbers of
+steps and they drift apart and meet again.
+
+A layer can have its own pattern, or be in step with another layer or with the master's. Turn any of them off with its
+light, or all of them at once from the panel's menu. Patterns lock to the song's beat, or start with the key.
 
 ## The objects
 
@@ -41,9 +51,11 @@ Hammer them, pick them, bow them, blow them, or let another layer set them ringi
 
 ## The pages
 
-- **Browse** - 47 sounds, by kind and by tag. The dice can follow what you've filtered
-- **Play** - a pad that blends the layers, by hand or along a path you draw, and eight macros that lean the whole
-  sound without moving any knob
+- **Browse** - 153 sounds, by kind and by tag. The dice can follow what you've filtered
+- **Master** - everything that belongs to the whole sound: a pad that blends the layers, by hand or along a path you
+  draw; eight macros that lean it without moving any knob; a filter with its own envelope and key tracking; a rhythm for
+  the layers to follow; dirt; tape (warble, flutter, age, dropouts, stop); glue; and how every layer is played (glide,
+  mono, analog, tune). Each part has its own light
 - **Sound** - the selected layer
 - **Modulation** - three paths you draw (up to ten minutes long), chaos, three LFOs, steps, three envelopes, and what
   your hands do. Drag one over a page's tab and onto any knob there

@@ -6,7 +6,8 @@ namespace ts
 {
 /** Synsmith's window, drawn at 1280 x 880 and scaled to fit. The four layers run across the top of every page but
     BROWSE; under them:
-      Play        the pad that blends the layers (by hand or along a drawn path) and eight macros;
+      Master      the pad that blends the layers (by hand or along a drawn path), eight macros, and the master
+                  section: filter, rhythm, dirt, tape, glue, and how every layer is played;
       Sound       the selected layer in three columns - timbre, amplitude, frequency - and what belongs to it all;
       Modulation  everything that moves by itself, and what it moves;
       Effects     the layer's own chain and the master chain.
