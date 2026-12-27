@@ -5,17 +5,32 @@
 
 namespace ts
 {
-SynsmithProcessor::SynsmithProcessor() : RigsmithProcessor (true)
+static juce::CriticalSection& openLock() { static juce::CriticalSection c; return c; }
+static std::vector<SynsmithProcessor*>& openOnes() { static std::vector<SynsmithProcessor*> v; return v; }
+std::vector<SynsmithProcessor*> SynsmithProcessor::open() { const juce::ScopedLock sl (openLock()); return openOnes(); }
+static int nextId() { static std::atomic<int> n { 0 }; return ++n; }
+
+SynsmithProcessor::SynsmithProcessor() : RigsmithProcessor (true), id (nextId())
 {
     engine.mods.notesDrive = true;
     rig::MotionBlock::layersAround = true;
     addParameter (sound = new juce::AudioParameterChoice (juce::ParameterID { "sound", 1 }, "Sound", sounds(), 0));
     sound->addListener (&soundListener);
     loadSound (0);
+    const juce::ScopedLock sl (openLock()); openOnes().push_back (this);
 }
+
+void SynsmithProcessor::updateTrackProperties (const TrackProperties& t) { const juce::ScopedLock sl (trackLock); track = t.name.value_or (juce::String()); }
+juce::String SynsmithProcessor::displayName() const
+{
+    juce::String t; { const juce::ScopedLock sl (trackLock); t = track; }
+    return (t.isNotEmpty() ? t : "Synsmith " + juce::String (id)) + ": " + soundName();
+}
+juce::String SynsmithProcessor::soundName() const { return engine.presetName.isNotEmpty() ? engine.presetName : sound->getCurrentChoiceName(); }
 
 SynsmithProcessor::~SynsmithProcessor()
 {
+    { const juce::ScopedLock sl (openLock()); auto& v = openOnes(); v.erase (std::remove (v.begin(), v.end(), this), v.end()); }
     alive->store (false);
     sound->removeListener (&soundListener);
 }

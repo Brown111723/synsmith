@@ -61,8 +61,16 @@ Hammer them, pick them, bow them, blow them, or let another layer set them ringi
   your hands do. Drag one over a page's tab and onto any knob there
 - **Effects** - each layer's own chain, then the master chain, in any order
 
-Every part has a **dice** (roll just that) and a **lock** (no dice touches it). Tuning never rolls, and a rolled layer
-comes back as loud as it was.
+Every part has a **dice** (roll just that) and a **lock** (no dice touches it). Where you click the dice is how far it
+goes: a nudge at its left edge, anything at its right. A rolled layer comes back as loud as it was.
+
+Choose a kind of sound in Browse and the dice follow it: parts come from sounds like that, and the big dice, past its
+middle, makes a new sound of that kind, with its own number of layers and their tuning. Otherwise tuning never rolls.
+
+**Match** makes a sound that belongs with another one. Put a pad on one track, open Synsmith on the next, choose Bass in
+Browse and press Match: a wave is cut out of the pad and played by the bass, with the pad's materials, dirt, room and
+speeds, and a plain low layer under it. It matches any other Synsmith open in the same program, this sound itself, any
+sound in the library, or one you kept earlier. Left to right, again, is close to distant.
 
 ## Building
 

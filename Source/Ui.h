@@ -137,7 +137,8 @@ private:
     juce::Rectangle<float> cell (int) const;
 };
 
-/** Dice and lock: roll this part; or keep it from every dice. */
+/** Dice and lock: roll this part; or keep it from every dice. Where the dice is clicked is how far it goes: a nudge at its
+    left edge, anything at its right. */
 class Tools : public juce::Component, public juce::TooltipClient
 {
 public:
@@ -148,10 +149,33 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     juce::String getTooltip() override;
     juce::String key;
+    static juce::String wordFor (float amount) { return amount < 0.2f ? "a nudge" : amount < 0.42f ? "subtle" : amount < 0.68f ? "a new take" : amount < 0.88f ? "bold" : "wild"; }
 
 private:
+    float amountAt (float x) const { return juce::jlimit (0.0f, 1.0f, (x - 3.0f) / ((float) getWidth() * 0.5f - 6.0f)); }
     SynsmithEditor& ed;
     bool plainLook;
+};
+
+/** Match: a sound that belongs with another one. Left to right as on the dice: close to it, or a distant cousin. The
+    arrow at its end says which. */
+class MatchButton : public juce::Component, public juce::TooltipClient
+{
+public:
+    explicit MatchButton (SynsmithEditor& e) : ed (e) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseDown (const juce::MouseEvent&) override;
+    juce::String getTooltip() override;
+    /** What it matches now ("" if that has to be chosen first). */
+    juce::String target() const;
+
+private:
+    static constexpr float arrow = 22.0f;
+    void menu (float amount);
+    void go (const juce::String& to, float amount);
+    SynsmithEditor& ed;
 };
 
 //==============================================================================

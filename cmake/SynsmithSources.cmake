@@ -3,6 +3,7 @@
 set(SYNSMITH_CORE_SOURCES
     ${SYNSMITH_DIR}/Source/Synsmith.cpp
     ${SYNSMITH_DIR}/Source/SynsmithDice.cpp
+    ${SYNSMITH_DIR}/Source/SynsmithMatch.cpp
     ${SYNSMITH_DIR}/Source/SynsmithLayers.cpp
     ${SYNSMITH_DIR}/Source/Library.cpp
     ${SYNSMITH_DIR}/Source/Patches.cpp

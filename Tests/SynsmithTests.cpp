@@ -4,6 +4,8 @@
 #include "../Source/Preview.h"
 #include "../Source/Synsmith.h"
 #include "../Source/SynsmithDice.h"
+#include "../Source/DiceParts.h"
+#include "../Source/SynsmithMatch.h"
 #include "../Source/SynsmithLayers.h"
 #include <chrono>
 #include <iostream>
@@ -75,6 +77,102 @@ static float third (const Take& t, double lo, double hi)
     return (float) (10 * std::log10 (s / (double) t.l.size() + 1e-20));
 }
 
+/** How far apart two sounds are, as text: every knob of every layer, in knob travel, on average. */
+static double apart (const juce::ValueTree& a, rig::Engine& e)
+{
+    double d = 0; int n = 0, i = 0; const auto v = layers::read (e);
+    for (const auto& c : a) { if (i >= (int) v.layers.size()) break; rig::LayerBlock b; b.fromState (c); auto* q = v.layers[(size_t) i++].source; for (int k = 0; k < rig::LayerBlock::pRhythm; ++k) { const auto& s = b.getSpecs()[(size_t) k]; d += std::abs (s.toProportion (b.getBase (k)) - s.toProportion (q->getBase (k))); ++n; } if (b.waveRef() != q->waveRef()) d += 3; }
+    return d / juce::jmax (1, n);
+}
+static juce::ValueTree layersOf (rig::Engine& e) { juce::ValueTree v ("V"); for (auto& l : layers::read (e).layers) v.appendChild (l.source->toState().createCopy(), nullptr); return v; }
+static double levelIn (const Take& t, double a, double b) { double s = 0; const int x = (int) (a * 48000), y = juce::jmin ((int) t.l.size(), (int) (b * 48000)); for (int i = x; i < y; ++i) s += t.l[(size_t) i] * t.l[(size_t) i] + t.r[(size_t) i] * t.r[(size_t) i]; return 10 * std::log10 (s / juce::jmax (1, y - x) + 1e-20); }
+
+/** The dice's reach, the dice following the browser, and Match. */
+static void diceChecks (int rolls)
+{
+    using LB = rig::LayerBlock; using RI = rig::RhythmIds;
+    juce::Random rng (11);
+    {
+        // a little to the left is a little; further is further
+        double d[5] {}; int swapped = 0, tries = 0; SynsmithProcessor p; p.prepareToPlay (48000.0, 256);
+        const float at[] { 0.0f, 0.2f, 0.45f, 0.7f, 1.0f };
+        for (int k = 0; k < rolls; ++k)
+        {
+            const int patch = rng.nextInt ((int) library::patches().size());
+            for (int a = 0; a < 5; ++a)
+            {
+                p.loadSound (patch); const auto was = layersOf (p.engine); const auto fx = layers::read (p.engine).master.size();
+                syndice::rollAll (p, rng, at[a]); d[a] += apart (was, p.engine) / rolls;
+                if (a < 2) { ++tries; int i = 0; bool same = fx == layers::read (p.engine).master.size(); for (const auto& c : was) { LB b; b.fromState (c); auto* q = layers::read (p.engine).layers[(size_t) i++].source; same = same && b.waveRef() == q->waveRef() && b.isModel() == q->isModel(); } if (! same) ++swapped; }
+            }
+        }
+        std::cout << "      how far: "; for (double x : d) std::cout << juce::String (x, 4) << " "; std::cout << std::endl;
+        check (swapped == 0, "at the left of the dice every part is still itself (" + juce::String (tries) + " rolls)");
+        check (d[0] > 0.002 && d[0] < d[1] && d[1] < d[2] && d[2] < d[3] && d[3] < d[4] * 1.1 && d[4] > d[0] * 4, "and each step to the right goes further");
+    }
+    {
+        // following: a new sound of the kind chosen
+        struct Kind { const char* name; int note; }; const Kind kinds[] { { "Loops and beats", 40 }, { "Rhythmic machines", 40 }, { "Dark pads", 52 }, { "Drones and soundscapes", 40 }, { "Impacts and hits", 40 }, { "Bass and weight", 40 }, { "Strings", 52 }, { "Keys and plucks", 52 } };
+        juce::StringArray wrong; int broken = 0, quiet = 0, total = 0; double most = -100, least = 100;
+        for (auto& kind : kinds)
+        {
+            // what the shelf's own are like, and what the dice make: beating? held? low?
+            double beat[2] {}, hold[2] {}, low[2] {}; juce::StringArray louds;
+            for (int side = 0; side < 2; ++side) for (int k = 0; k < rolls; ++k)
+            {
+                SynsmithProcessor p; p.prepareToPlay (48000.0, 256);
+                p.filter.category = kind.name; const auto pool = p.filtered();
+                if (side == 0) p.loadSound (pool[(size_t) rng.nextInt ((int) pool.size())]);
+                else { p.loadSound (rng.nextInt ((int) library::patches().size())); syndice::rollAll (p, rng, 0.6f + 0.4f * rng.nextFloat()); }
+                p.engine.limiterOn = false;
+                const auto v = layers::read (p.engine); bool any = false; for (auto& l : v.layers) any = any || l.source->getBase (LB::pRhythm) > 0.5f;
+                const auto t = play (p.engine, { kind.note }, 4.0, 4.2);
+                if (side == 1) { ++total; if (! t.finite || t.peak > 3.0f) ++broken; if (t.loud < -40) ++quiet; most = juce::jmax (most, (double) t.loud); least = juce::jmin (least, (double) t.loud); louds.add (juce::String (juce::roundToInt (t.loud))); }
+                beat[side] += any ? 1.0 / rolls : 0.0; if (levelIn (t, 3.4, 3.95) > levelIn (t, 0.0, 0.8) - 14) hold[side] += 1.0 / rolls; if (third (t, 25, 160) > third (t, 300, 3000)) low[side] += 1.0 / rolls;
+            }
+            std::cout << "      " << juce::String (kind.name).paddedRight (' ', 24); for (auto* x : { beat, hold, low }) std::cout << (x == beat ? "beats " : x == hold ? "  holds " : "  low ") << juce::String (x[0], 2) << " > " << juce::String (x[1], 2); std::cout << "   loud " << louds.joinIntoString (" ") << std::endl;
+            for (auto* x : { beat, hold, low }) if (std::abs (x[0] - x[1]) > 0.25 + 1.0 / std::sqrt ((double) rolls)) wrong.addIfNotAlreadyThere (kind.name);
+        }
+        check (wrong.isEmpty(), "following the browser, the dice make sounds of the kind chosen " + wrong.joinIntoString (", "));
+        check (broken == 0 && quiet <= total / 40, "none of those breaks, hardly any is silent (" + juce::String (broken) + ", " + juce::String (quiet) + " of " + juce::String (total) + ")");
+        { SynsmithProcessor q; q.filter.category = "Bass and weight"; q.filter.tags = { "sacred", "rhythmic", "bowed" }; const auto near = syndice::pool (q); bool all = ! near.empty() && q.filtered().empty() && near.size() < 45; for (int i : near) all = all && juce::String (library::patches()[(size_t) i].category) == "Bass and weight"; check (all, "when nothing has everything chosen, they go by what comes nearest (" + juce::String ((int) near.size()) + ")"); }
+        SynsmithProcessor p; p.prepareToPlay (48000.0, 256); p.filter.category = "Bass and weight"; p.locks = { "layer:1", "amp:0" };
+        p.loadSound (library::names().indexOf ("Below The Floor")); auto say = [&] (int i, bool amp) { juce::String s; auto* b = syndice::source (p.engine, i); for (int k = 0; k < LB::numLayerParams; ++k) if (! amp || (k >= LB::pAAtk && k <= LB::pARel)) s << b->getBase (k) << ","; return amp ? s : s + b->waveRef(); };
+        const auto a = say (0, true), b = say (1, false); bool kept = true; for (int k = 0; k < rolls; ++k) { syndice::rollAll (p, rng, 1.0f); kept = kept && layers::read (p.engine).layers.size() >= 2 && say (0, true) == a && say (1, false) == b; }
+        check (kept, "and what is locked still stays");
+    }
+    {
+        // a wave cut from a sound has that sound's harmonics, and a project keeps it
+        SynsmithProcessor p; p.prepareToPlay (48000.0, 256); p.loadSound (library::names().indexOf ("Viva Emptiness"));
+        const auto src = match::of (p); const auto m = match::moments (src); const auto ref = match::cut (src); juce::String err; LB b; const bool loads = b.loadWave (ref, err);
+        double same = 0; if (loads && ! m.empty()) { juce::ValueTree v ("SOUND"); b.set (LB::pUni, 1); b.set (LB::pFType, 5); b.set (LB::pPos, 0); b.set (LB::pTune, -24); auto s = b.toState(); s.setProperty ("part", "layer", nullptr); float low = 0; for (auto& l : layers::read (p.engine).layers) low = juce::jmin (low, l.source->getBase (LB::pTune)); b.set (LB::pTune, juce::jmax (-24.0f, std::floor (low / 12 + 0.01f) * 12)); s = b.toState(); s.setProperty ("part", "layer", nullptr); v.appendChild (s, nullptr);
+            const auto n = match::moments ({ "x", v }); double x = 0, y = 0, z = 0; for (size_t h = 0; h < 64; ++h) { const double q = std::sqrt (m[0][h]), w = std::sqrt (n[0][h]); x += q * w; y += q * q; z += w * w; } same = x / std::sqrt (y * z); }
+        LB c; c.fromState (b.toState()); check (loads && same > 0.93 && c.waveRef() == ref && c.wave()->frames == 24 && ref.length() < 6000, "a wave cut from a pad has its harmonics (" + juce::String (same, 3) + "), and a project keeps it (" + juce::String (ref.length()) + " letters)");
+    }
+    {
+        // Match: another Synsmith's pad into a bass
+        SynsmithProcessor one, two; for (auto* p : { &one, &two }) p->prepareToPlay (48000.0, 256);
+        juce::AudioProcessor::TrackProperties tp; tp.name = juce::String ("Dark pad"); one.updateTrackProperties (tp); one.loadSound (library::names().indexOf ("Viva Emptiness"));
+        const auto found = match::others (two); check (found.size() == 1 && found[0].name == "Dark pad: Viva Emptiness" && match::find (found[0].id) == &one, "one Synsmith finds the other by its track");
+        const auto pads = library::names(); int ok = 0, broken = 0, uses = 0, sub = 0, n = 0; double t0 = juce::Time::getMillisecondCounterHiRes(), slowest = 0; juce::StringArray louds;
+        for (int k = 0; k < rolls * 3; ++k)
+        {
+            const char* wants[] { "Bass and weight", "Impacts and hits", "Dark pads", "Rhythmic machines" };
+            one.loadSound (rng.nextInt ((int) library::patches().size())); two.filter = {}; two.filter.category = wants[k % 4]; two.engine.limiterOn = false;
+            const double t1 = juce::Time::getMillisecondCounterHiRes(); const bool made = match::make (two, match::of (one), rng, rng.nextFloat()); slowest = juce::jmax (slowest, juce::Time::getMillisecondCounterHiRes() - t1); ok += made; ++n;
+            bool u = false, s = false; for (auto& l : layers::read (two.engine).layers) { u = u || l.source->waveRef().startsWith ("cut:"); s = s || (l.source->getBase (LB::pTune) <= -11); }
+            uses += u; if (k % 4 == 0) sub += s; const auto t = play (two.engine, { 40 }, 2.5, 2.6); if (! t.finite || t.peak > 3.0f || t.loud < -42) { ++broken; std::cout << "      " << wants[k % 4] << " from " << one.displayName() << ": peak " << t.peak << " loud " << t.loud << std::endl; } louds.add (juce::String (juce::roundToInt (t.loud)));
+        }
+        std::cout << "      made of it: " << uses << " of " << n << ", slowest " << juce::roundToInt (slowest) << " ms, loud " << louds.joinIntoString (" ") << std::endl; juce::ignoreUnused (t0, pads);
+        check (ok == n && broken <= n / 20 && uses > n * 6 / 10 && sub * 4 >= n - 3, "Match makes basses, hits, pads and machines out of anything");
+        // one undo; locks; nothing there
+        two.locks = { "layer:0" }; const auto was = layersOf (two.engine).toXmlString(); const auto first = layersOf (two.engine).getChild (0).toXmlString();
+        match::make (two, match::of (one), rng, 0.5f); const bool held = layersOf (two.engine).getChild (0).toXmlString() == first; two.engine.undo(); check (held && layersOf (two.engine).toXmlString() == was, "Match leaves what is locked, and is one step to undo");
+        two.locks = {}; two.filter = {}; const auto size = layers::read (two.engine).layers.size(); check (match::make (two, match::of (two), rng, 0.2f) && layers::read (two.engine).layers.size() == size && ! match::make (two, {}, rng, 0.2f), "with nothing chosen it keeps the shape that is there");
+        match::keep (match::of (one), "Test: kept / one"); const auto k = match::kept(); bool back = false; for (auto& q : k) if (q.startsWith ("Test")) { back = match::ofKept (q).state.toXmlString() == match::of (one).state.toXmlString() || match::cut (match::ofKept (q)).length() > 100; match::forget (q); } check (back && match::ofSound (two.engine, 5).ok(), "a sound can be kept to match later");
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -121,6 +219,13 @@ int main (int argc, char** argv)
         juce::StringArray pr; for (int i = 0; i < (int) all.size(); ++i) { rig::Engine e; fresh (e); library::build (e, i, &pr); library::load (e, i); library::applyMoves (e, i, &pr); }
         std::cout << all.size() << " sounds\n" << pr.joinIntoString ("\n") << std::endl; return pr.isEmpty() ? 0 : 1;
     }
+    if (args.contains ("--hits"))
+    {
+        juce::Random rng (3); for (int k = 0; k < 40; ++k) { SynsmithProcessor p; p.prepareToPlay (48000.0, 256); p.engine.limiterOn = false; p.filter.category = "Impacts and hits"; syndice::rollAll (p, rng, 0.9f); const auto a = play (p.engine, { 40 }, 2.0, 2.1), b = play (p.engine, { 40 }, 4.0, 4.1);
+            std::cout << juce::roundToInt (a.loud) << " " << juce::roundToInt (b.loud); if (a.loud < -22) for (auto& l : layers::read (p.engine).layers) std::cout << " | " << (l.source->isModel() ? library::objectName (*l.source) : l.source->waveName()) << " lev " << l.source->getBase (rig::LayerBlock::pVLevel) << " atk " << l.source->getBase (rig::LayerBlock::pAAtk) << " alone " << syndice::loudnessOf (*l.source); std::cout << std::endl; }
+        return 0;
+    }
+    if (args.contains ("--dice")) { diceChecks (args[args.indexOf ("--dice") + 1].getIntValue() > 0 ? args[args.indexOf ("--dice") + 1].getIntValue() : 8); std::cout << good << " passed, " << bad << " failed" << std::endl; return bad; }
     std::cout << all.size() << " sounds" << std::endl;
     juce::StringArray problems, silent, wild, off, hang, heavy, seen;
     double worst = 0; juce::String worstName;
@@ -311,6 +416,7 @@ int main (int argc, char** argv)
         juce::StringArray wrong; for (auto& x : library::rhythms()) { LB b; library::apply (b, LB::pRhythm, x); const auto y = library::readRhythm (b, LB::pRhythm); if (y.rate != x.rate || y.strike != x.strike || juce::StringArray::fromTokens (y.steps, " ", "").size() != juce::StringArray::fromTokens (x.steps, " ", "").size()) wrong.add (x.name); }
         check (wrong.isEmpty(), juce::String ((int) library::rhythms().size()) + " rhythms on the shelf, each reads back " + wrong.joinIntoString (", "));
     }
+    diceChecks (8);
     std::cout << good << " passed, " << bad << " failed" << std::endl;
     return bad == 0 ? 0 : 1;
 }

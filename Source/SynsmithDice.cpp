@@ -1,22 +1,19 @@
 #include <numeric>
-#include "SynsmithDice.h"
-#include "SynsmithLayers.h"
-#include "Library.h"
+#include "DiceParts.h"
 #include "Preview.h"
 
 namespace ts::syndice
 {
 namespace
 {
-using L = rig::LayerBlock;
 const std::vector<int> timbreKnobs { L::pSource, L::pPos, L::pBendW, L::pFold, L::pHarm, L::pUni, L::pDet, L::pSpread, L::pNoise, L::pPathA, L::pPathB, L::pPathC, L::pPathD, L::pPathTime, L::pPathMode,
                                      L::pKind, L::pMorph, L::pSize, L::pMat, L::pStiff, L::pRing, L::pBody, L::pForce, L::pRough, L::pChaos, L::pExciter, L::pPlace, L::pEarL, L::pEarR };
 const std::vector<int> ampKnobs { L::pAAtk, L::pADec, L::pASus, L::pARel, L::pPan, L::pWidth, L::pPunch, L::pCurve };
 const std::vector<int> freqKnobs { L::pFType, L::pFCut, L::pFRes, L::pFDrive, L::pDirt, L::pFEnv, L::pFKey, L::pEAtk, L::pEDec, L::pESus, L::pERel, L::pDrift };
-using R = rig::RhythmIds; using M = rig::MasterBlock;
 const std::vector<int> rhythmKnobs = [] { std::vector<int> v; for (int i = 0; i < R::count; ++i) v.push_back (L::pRhythm + i); return v; }();
 
-/** A little either way, in knob travel; choices and tuning stay. */
+}
+
 void nudge (rig::Block& b, int i, juce::Random& rng, float by)
 {
     const auto& s = b.getSpecs()[(size_t) i];
@@ -28,19 +25,118 @@ void nudge (rig::Block& b, int i, juce::Random& rng, float by)
 
 float somewhere (juce::Random& r, float lo, float hi) { return lo + (hi - lo) * r.nextFloat(); }
 
-/** A layer from another sound in the pool (built off to one side). */
+//==============================================================================
+Parent::Parent (rig::Engine& e, int p) : patch (p), chain (library::build (e, p))
+{
+    for (auto& n : chain->nodes)
+    {
+        if (auto* sp = dynamic_cast<rig::Split*> (n.get()))
+        {
+            for (auto& b : sp->branches)
+            {
+                auto* l = dynamic_cast<L*> (b->chain->nodes.front().get());
+                if (l == nullptr) continue;
+                layers.push_back (l); fx.emplace_back();
+                for (auto& x : b->chain->nodes) if (auto* f = dynamic_cast<rig::Block*> (x.get()); f != nullptr && f != l) fx.back().push_back (f);
+            }
+        }
+        else if (auto* m = dynamic_cast<M*> (n.get())) section = m;
+        else if (auto* b = dynamic_cast<rig::Block*> (n.get())) master.push_back (b);
+    }
+}
+
+std::unique_ptr<rig::Node> copyOf (rig::Engine& e, const rig::Block& b)
+{
+    auto node = e.createNode (b.getType());
+    auto v = b.toState().createCopy();
+    v.setProperty ("id", juce::String (node->id), nullptr);
+    if (auto* t = dynamic_cast<rig::Block*> (node.get())) t->fromState (v);
+    return node;
+}
+
+float loudnessOf (const L& b) { return Preview::render (b.toState(), 48, 1.6, 1.8, 16000.0).loudness(); }
+
+void settle (L& b, float was)
+{
+    for (int tries = 0; tries < 3; ++tries)
+    {
+        const float now = loudnessOf (b);
+        if (now < -55.0f)
+        {
+            b.set (L::pFCut, juce::jmax (1500.0f, b.getBase (L::pFCut))); b.set (L::pFType, 1.0f); b.set (L::pAAtk, juce::jmin (900.0f, b.getBase (L::pAAtk))); b.set (L::pASus, juce::jmax (60.0f, b.getBase (L::pASus)));
+            if (tries < 2) continue;
+        }
+        b.set (L::pVLevel, juce::jlimit (-40.0f, 3.0f, b.getBase (L::pVLevel) + juce::jlimit (-18.0f, 12.0f, juce::jmax (-34.0f, was) - now)));
+        break;
+    }
+}
+
+void levelSound (SynsmithProcessor& p)
+{
+    const auto v = layers::read (p.engine);
+    float slow = 0;
+    for (int i = 0; i < (int) v.layers.size(); ++i)
+    {
+        if (v.layers[(size_t) i].source == nullptr || p.locks.contains ("layer:" + juce::String (i)) || p.locks.contains ("amp:" + juce::String (i))) return;
+        slow = juce::jmax (slow, v.layers[(size_t) i].source->getBase (L::pAAtk));
+    }
+    const juce::ScopedNoDenormals quick;
+    rig::Engine e; e.setKeys (true); e.limiterOn = false; e.mods.notesDrive = true; e.prepare (48000.0, 512);
+    e.setState (p.engine.getState (false), false);
+    const juce::String kind (p.filter.category);
+    const bool one = kind.startsWith ("Bass") || kind.startsWith ("Rhythmic") || kind.startsWith ("Impacts") || kind.startsWith ("Loops") || kind.startsWith ("Leads");
+    const int blocks = (int) (juce::jlimit (2.0, 4.5, 1.5 + slow * 0.0012) * 48000.0 / 512.0);
+    std::vector<double> power;
+    for (int k = -20; k < blocks; ++k)
+    {
+        juce::AudioBuffer<float> buf (2, 512); buf.clear(); juce::MidiBuffer m;
+        if (k == 0) for (int n : one ? std::vector<int> { 40 } : std::vector<int> { 40, 47, 55 }) m.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0);
+        e.process (buf, m);
+        if (k >= 0) { double s = 0; for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) s += 0.5 * buf.getSample (c, i) * buf.getSample (c, i); power.push_back (s / 512); }
+    }
+    double best = 0; constexpr size_t win = 47; double sum = 0;       // half a second
+    for (size_t i = 0; i < power.size(); ++i) { sum += power[i]; if (i >= win) sum -= power[i - win]; best = juce::jmax (best, sum / win); }
+    if (! std::isfinite (best) || best < 1.0e-9) return;
+    float left = juce::jlimit (-24.0f, 14.0f, -17.0f - (float) (10.0 * std::log10 (best)));
+    // (on the last drive after the layers if there is one: what goes into it changes its sound)
+    rig::Block* out = nullptr; int param = -1;
+    for (auto* b : v.master) if (b->getCategory() == rig::Category::Drive && ! p.locks.contains ("fx:" + juce::String (b->id)) && ! p.locks.contains ("fxchain")) for (auto* id : { "out", "level" }) if (const int i = b->indexOf (id); i >= 0) { out = b; param = i; break; }
+    if (out != nullptr) { const float was = out->getBase (param); out->set (param, was + left); left -= out->getBase (param) - was; out->touched(); }
+    if (std::abs (left) > 0.2f) for (auto& l : v.layers) { l.source->set (L::pVLevel, l.source->getBase (L::pVLevel) + left); l.source->touched(); }
+}
+
+namespace
+{
+bool following (const SynsmithProcessor& p) { return p.diceFollowsFilter && ! p.filter.isEmpty() && pool (p).size() < library::patches().size(); }
+
+/** How unlike two layers' jobs are: where they sit, how they start, whether they beat. */
+float unlike (const L& a, const L& b)
+{
+    auto lg = [] (float x) { return std::log2 (juce::jmax (0.1f, x)); };
+    float d = std::abs (a.getBase (L::pTune) - b.getBase (L::pTune)) / 9.0f + std::abs (lg (a.getBase (L::pAAtk)) - lg (b.getBase (L::pAAtk))) / 4.0f + std::abs (lg (a.getBase (L::pHigh)) - lg (b.getBase (L::pHigh))) / 3.0f;
+    d += std::abs (a.getBase (L::pASus) - b.getBase (L::pASus)) / 80.0f + std::abs (lg (a.getBase (L::pADec)) - lg (b.getBase (L::pADec))) / 6.0f;
+    auto top = [&] (const L& x) { return x.getChoice (L::pFType) <= 1 || x.getChoice (L::pFType) == 10 ? juce::jmin (x.getBase (L::pFCut), 8000.0f) : 8000.0f; };
+    d += std::abs (lg (top (a)) - lg (top (b))) / 4.0f;
+    if ((a.getBase (L::pRhythm) > 0.5f) != (b.getBase (L::pRhythm) > 0.5f)) d += 0.7f;
+    return d;
+}
+
+/** A layer from another sound in the pool (built off to one side). When the dice follow a filter it is one that does
+    much the same job there as this one does here. */
 struct Donor
 {
     std::unique_ptr<rig::Chain> chain;
     rig::LayerBlock* layer = nullptr;
-    Donor (SynsmithProcessor& p, juce::Random& rng)
+    Donor (SynsmithProcessor& p, juce::Random& rng, const rig::LayerBlock& like)
     {
         const auto from = pool (p);
         if (from.empty()) return;
         chain = library::build (p.engine, from[(size_t) rng.nextInt ((int) from.size())]);
         std::vector<rig::LayerBlock*> all;
         for (auto& n : chain->nodes) if (auto* sp = dynamic_cast<rig::Split*> (n.get())) for (auto& b : sp->branches) if (auto* l = dynamic_cast<rig::LayerBlock*> (b->chain->nodes.front().get())) all.push_back (l);
-        if (! all.empty()) layer = all[(size_t) rng.nextInt ((int) all.size())];
+        if (all.empty()) return;
+        layer = all[(size_t) rng.nextInt ((int) all.size())];
+        if (following (p)) for (auto* l : all) if (unlike (*l, like) < unlike (*layer, like)) layer = l;
     }
 };
 
@@ -49,12 +145,18 @@ void take (rig::LayerBlock& to, const rig::LayerBlock& from, const std::vector<i
     for (int i : knobs) { to.set (i, from.getBase (i)); nudge (to, i, rng, by); }
 }
 
-void rollTimbre (SynsmithProcessor& p, rig::LayerBlock& b, juce::Random& rng)
+/** How likely a part is to be made up on the spot, and not taken from a sound on the shelf. */
+float fresh (const SynsmithProcessor& p, float amount) { return following (p) ? 0.3f * juce::jlimit (0.0f, 1.0f, (amount - 0.75f) / 0.25f) : 0.5f * juce::jlimit (0.0f, 1.0f, (amount - 0.3f) / 0.4f); }
+
+void pushAll (rig::Block& b, const std::vector<int>& knobs, juce::Random& rng, float amount) { for (int i : knobs) nudge (b, i, rng, push (amount)); }
+
+void rollTimbre (SynsmithProcessor& p, rig::LayerBlock& b, juce::Random& rng, float amount)
 {
     juce::String err;
-    if (rng.nextFloat() < 0.5f)
+    if (rng.nextFloat() >= swap (amount)) { pushAll (b, timbreKnobs, rng, amount); return; }
+    if (rng.nextFloat() >= fresh (p, amount))
     {
-        Donor d (p, rng);
+        Donor d (p, rng, b);
         if (d.layer != nullptr)
         {
             take (b, *d.layer, timbreKnobs, rng, 0.16f);
@@ -112,6 +214,26 @@ void rollRhythm (rig::Block& b, int base, juce::Random& rng)
     if (most < 0.7f) b.set (base + R::L1, 1.0f);
 }
 
+/** The same rhythm, played a little differently. */
+void varyRhythm (rig::Block& b, int base, juce::Random& rng, float amount)
+{
+    const int steps = juce::jmax (1, juce::roundToInt (b.getBase (base + R::Steps)));
+    for (int i = 0; i < steps; ++i)
+    {
+        const float l = b.getBase (base + R::L1 + i);
+        if (l > 0.05f) b.set (base + R::L1 + i, juce::jlimit (0.1f, 1.0f, l + push (amount) * (rng.nextFloat() * 2.0f - 1.0f)));
+        // (a step more or less, but never the first)
+        if (i > 0 && rng.nextFloat() < 0.22f * amount) b.set (base + R::L1 + i, l > 0.05f ? 0.0f : somewhere (rng, 0.25f, 0.8f));
+    }
+    for (int i : { (int) R::Swing, (int) R::Length, (int) R::Shape, (int) R::Chance }) nudge (b, base + i, rng, push (amount));
+}
+
+/** The knobs of each part of the master section, and its switch. */
+struct Part { const char* key; int from, to, on; };
+const Part parts[] { { "mdirt", M::pDirtOn, M::pDirtOut, M::pDirtOn }, { "mfilter", M::pFilterOn, M::pERel, M::pFilterOn }, { "mtape", M::pTapeOn, M::pDrops, M::pTapeOn }, { "mglue", M::pGlueOn, M::pOut, M::pGlueOn }, { "mplay", M::pPlayOn, M::pAnalog, M::pPlayOn },
+                     { "mrhythm", M::pRhythm, M::pRhythm + R::count - 1, M::pRhythm } };
+const Part* partFor (const juce::String& key) { for (auto& p : parts) if (key == p.key) return &p; return nullptr; }
+
 /** One part of the master section. */
 void rollMaster (rig::MasterBlock& m, const juce::String& part, juce::Random& rng)
 {
@@ -148,6 +270,19 @@ double lets (rig::Engine& e, const rig::Block& b)
     return std::sqrt (out / in);
 }
 
+/** The same effect, set a little differently. */
+void varyEffect (rig::Engine& e, rig::Block& b, juce::Random& rng, float amount)
+{
+    const auto was = b.toState().createCopy(); const double before = lets (e, b);
+    for (int tries = 0; tries < 4; ++tries)
+    {
+        for (int i = 0; i < b.numParams(); ++i) nudge (b, i, rng, push (amount) * 0.8f);
+        if (const double g = lets (e, b); g > juce::jmin (0.12, before * 0.7) && g < juce::jmax (1.8, before * 1.3)) { b.touched(); return; }
+        b.fromState (was);
+    }
+    b.touched();
+}
+
 void rollEffect (rig::Engine& e, rig::Block& b, juce::Random& rng)
 {
     const int mix = b.indexOf ("mix");
@@ -170,9 +305,17 @@ struct Spot { int param; float most; };
 const Spot spots[] { { L::pFCut, 0.35f }, { L::pPos, 0.5f }, { L::pFold, 0.4f }, { L::pBendW, 0.2f }, { L::pHarm, 0.3f }, { L::pFRes, 0.25f }, { L::pPan, 0.35f }, { L::pRhythm + R::Length, 0.35f }, { L::pRhythm + R::Depth, -0.5f } };
 const Spot modelSpots[] { { L::pFCut, 0.3f }, { L::pMorph, 0.5f }, { L::pForce, 0.3f }, { L::pPlace, 0.35f }, { L::pStiff, 0.3f }, { L::pRough, 0.35f }, { L::pChaos, 0.4f }, { L::pMat, 0.25f }, { L::pSize, 0.07f }, { L::pEarL, 0.3f }, { L::pPan, 0.35f } };
 
-void rollMoves (SynsmithProcessor& p, rig::LayerBlock& b, juce::Random& rng)
+void rollMoves (SynsmithProcessor& p, rig::LayerBlock& b, juce::Random& rng, float amount)
 {
     auto& e = p.engine;
+    if (rng.nextFloat() >= swap (amount))
+    {
+        // what moves it goes on moving it, a little more or less
+        bool any = false;
+        for (int i = 0; i < (int) e.mods.routes.size(); ++i)
+            if (auto& r = e.mods.routes[(size_t) i]; r.target == b.id) { any = true; if (! p.locks.contains ("route:" + r.target + ":" + juce::String (r.param))) e.mods.setAmount (i, juce::jlimit (-1.0f, 1.0f, r.amount * (1.0f + 2.0f * push (amount) * (rng.nextFloat() * 2.0f - 1.0f)))); }
+        if (any) return;
+    }
     for (int i = (int) e.mods.routes.size(); --i >= 0;) if (auto& r = e.mods.routes[(size_t) i]; r.target == b.id && ! p.locks.contains ("route:" + r.target + ":" + juce::String (r.param))) e.removeModRoute (i);
     // slow things mostly
     static const int from[] { 9, 9, 10, 10, 11, 12, 12, 0, 1, 2, 6, 13, 17 };
@@ -189,9 +332,14 @@ void rollMoves (SynsmithProcessor& p, rig::LayerBlock& b, juce::Random& rng)
     }
 }
 
-void rollSource (SynsmithProcessor& p, int index, juce::Random& rng)
+void rollSource (SynsmithProcessor& p, int index, juce::Random& rng, float amount)
 {
     auto& m = p.engine.mods.source (index);
+    if (rng.nextFloat() >= swap (amount))
+    {
+        for (int i = 0; i < m.numParams(); ++i) if (const auto& s = m.getSpecs()[(size_t) i]; s.id != "depth" && s.id != "polarity" && s.id != "retrig") nudge (m, i, rng, push (amount) * 0.7f);
+        return;
+    }
     if (m.getKind() == rig::ModKind::Path)
     {
         // a wandering line, back where it began
@@ -221,14 +369,28 @@ rig::LayerBlock* source (rig::Engine& e, int i)
 
 std::vector<int> pool (const SynsmithProcessor& p)
 {
-    if (p.diceFollowsFilter && ! p.filter.isEmpty()) if (auto f = p.filtered(); ! f.empty()) return f;
+    if (p.diceFollowsFilter && ! p.filter.isEmpty())
+    {
+        if (auto f = p.filtered(); ! f.empty()) return f;
+        // nothing has all of it: the ones with the most of it, the kind before the words
+        std::vector<int> best; int most = 1;
+        for (int i = 0; i < (int) library::patches().size(); ++i)
+        {
+            int n = p.filter.category.isNotEmpty() && p.filter.category == library::patches()[(size_t) i].category ? 100 : 0;
+            const auto t = library::tagsOf (i); for (auto& x : p.filter.tags) if (t.contains (x)) ++n;
+            if (n > most) { most = n; best.clear(); }
+            if (n == most) best.push_back (i);
+        }
+        if (! best.empty()) return best;
+    }
     std::vector<int> all ((size_t) library::patches().size());
     std::iota (all.begin(), all.end(), 0);
     return all;
 }
 
-void roll (SynsmithProcessor& p, const juce::String& key, juce::Random& rng)
+void roll (SynsmithProcessor& p, const juce::String& key, juce::Random& rng, float amount)
 {
+    amount = juce::jlimit (0.0f, 1.0f, amount);
     auto locked = [&p] (const juce::String& k) { return p.locks.contains (k); };
     if (locked (key)) return;
     auto& e = p.engine;
@@ -241,9 +403,9 @@ void roll (SynsmithProcessor& p, const juce::String& key, juce::Random& rng)
         if (part == "moves" && ! key.contains (":"))
         {
             const auto v = layers::read (e);
-            for (int i = 0; i < 3; ++i) if (! locked ("mod:" + juce::String (rig::ModMatrix::firstPath + i))) rollSource (p, rig::ModMatrix::firstPath + i, rng);
-            for (int i : { 0, 1, 2, 6, 12 }) if (! locked ("mod:" + juce::String (i))) rollSource (p, i, rng);
-            for (int i = 0; i < (int) v.layers.size(); ++i) if (! locked ("moves:" + juce::String (i)) && ! locked ("layer:" + juce::String (i))) rollMoves (p, *v.layers[(size_t) i].source, rng);
+            for (int i = 0; i < 3; ++i) if (! locked ("mod:" + juce::String (rig::ModMatrix::firstPath + i))) rollSource (p, rig::ModMatrix::firstPath + i, rng, amount);
+            for (int i : { 0, 1, 2, 6, 12 }) if (! locked ("mod:" + juce::String (i))) rollSource (p, i, rng, amount);
+            for (int i = 0; i < (int) v.layers.size(); ++i) if (! locked ("moves:" + juce::String (i)) && ! locked ("layer:" + juce::String (i))) rollMoves (p, *v.layers[(size_t) i].source, rng, amount);
             e.markDirty();
             return;
         }
@@ -252,18 +414,21 @@ void roll (SynsmithProcessor& p, const juce::String& key, juce::Random& rng)
         const bool all = part == "layer";
         auto go = [&] (const char* what) { return (all || part == what) && ! locked (what + tail); };
         const bool sounds = part != "moves";
-        const float was = sounds ? Preview::render (b->toState(), 48, 1.6, 1.8, 16000.0).loudness() : 0.0f;
-        if (go ("timbre")) rollTimbre (p, *b, rng);
+        const float was = sounds ? loudnessOf (*b) : 0.0f;
+        const bool follows = following (p);
+        if (go ("timbre")) rollTimbre (p, *b, rng, amount);
         if (go ("amp"))
         {
-            Donor d (p, rng);
-            if (d.layer != nullptr && rng.nextFloat() < 0.5f) take (*b, *d.layer, ampKnobs, rng, 0.12f);
+            Donor d (p, rng, *b);
+            if (rng.nextFloat() >= swap (amount)) pushAll (*b, ampKnobs, rng, amount);
+            else if (d.layer != nullptr && (follows || rng.nextFloat() >= fresh (p, amount))) take (*b, *d.layer, ampKnobs, rng, 0.12f);
             else { rollEnvelope (*b, false, rng); b->set (L::pPan, rng.nextFloat() < 0.4f ? somewhere (rng, -40, 40) : 0.0f); b->set (L::pWidth, somewhere (rng, 80, 160)); }
         }
         if (go ("freq"))
         {
-            Donor d (p, rng);
-            if (d.layer != nullptr && rng.nextFloat() < 0.55f) take (*b, *d.layer, freqKnobs, rng, 0.14f);
+            Donor d (p, rng, *b);
+            if (rng.nextFloat() >= swap (amount)) pushAll (*b, freqKnobs, rng, amount);
+            else if (d.layer != nullptr && rng.nextFloat() >= fresh (p, amount)) take (*b, *d.layer, freqKnobs, rng, 0.14f);
             else
             {
                 rollEnvelope (*b, true, rng);
@@ -275,39 +440,80 @@ void roll (SynsmithProcessor& p, const juce::String& key, juce::Random& rng)
         }
         if (go ("rhythm"))
         {
-            // on its own dice always something; with the whole layer, now and then
-            if (! all || rng.nextFloat() < 0.35f) rollRhythm (*b, L::pRhythm, rng);
-            else b->set (L::pRhythm, 0.0f);
-            if (all && n > 0 && rng.nextFloat() < 0.25f) { b->set (L::pRhythm, 1.0f); b->set (L::pRhythm + R::From, (float) (1 + rng.nextInt (n))); }
-            // something slow to start can't be struck again every step: chop it instead
-            if (b->getBase (L::pAAtk) > 60.0f || (b->isModel() && b->getChoice (L::pExciter) != rig::ModelVoice::Hammer && b->getChoice (L::pExciter) != rig::ModelVoice::Pick)) b->set (L::pRhythm + R::Mode, 0.0f);
-        }
-        if (go ("moves")) rollMoves (p, *b, rng);
-        if (sounds)
-        {
-            // as loud as it was (and if it came out silent, not silent)
-            for (int tries = 0; tries < 3; ++tries)
+            const bool beats = b->getBase (L::pRhythm) > 0.5f;
+            if (rng.nextFloat() >= swap (amount) && (beats || all)) { if (beats) varyRhythm (*b, L::pRhythm, rng, amount); }
+            else
             {
-                const float now = Preview::render (b->toState(), 48, 1.6, 1.8, 16000.0).loudness();
-                if (now < -55.0f) { b->set (L::pFCut, juce::jmax (1500.0f, b->getBase (L::pFCut))); b->set (L::pFType, 1.0f); b->set (L::pAAtk, juce::jmin (900.0f, b->getBase (L::pAAtk))); b->set (L::pASus, juce::jmax (60.0f, b->getBase (L::pASus))); if (tries < 2) continue; }
-                b->set (L::pVLevel, juce::jlimit (-40.0f, 3.0f, b->getBase (L::pVLevel) + juce::jlimit (-18.0f, 12.0f, juce::jmax (-34.0f, was) - now)));
-                break;
+                bool got = false;
+                if (follows)
+                {
+                    // the rhythm of a sound of that kind: with the whole layer, or none if it has none
+                    for (int tries = 0; tries < (all ? 1 : 6) && ! got; ++tries)
+                    {
+                        Donor d (p, rng, *b);
+                        if (d.layer == nullptr || (! all && d.layer->getBase (L::pRhythm) < 0.5f)) continue;
+                        for (int i : rhythmKnobs) b->set (i, d.layer->getBase (i));
+                        if (juce::roundToInt (b->getBase (L::pRhythm + R::From)) != 0) library::apply (*b, L::pRhythm, library::rhythms()[(size_t) rng.nextInt ((int) library::rhythms().size())]);     // (it followed a layer that isn't here)
+                        if (b->getBase (L::pRhythm) > 0.5f) varyRhythm (*b, L::pRhythm, rng, amount * 0.6f);
+                        got = true;
+                    }
+                }
+                if (! got)
+                {
+                    // on its own dice always something; with the whole layer, now and then
+                    if (! all || rng.nextFloat() < 0.35f) rollRhythm (*b, L::pRhythm, rng);
+                    else b->set (L::pRhythm, 0.0f);
+                    if (all && n > 0 && rng.nextFloat() < 0.25f) { b->set (L::pRhythm, 1.0f); b->set (L::pRhythm + R::From, (float) (1 + rng.nextInt (n))); }
+                }
+                // something slow to start can't be struck again every step: chop it instead
+                if (b->getBase (L::pAAtk) > 60.0f || (b->isModel() && b->getChoice (L::pExciter) != rig::ModelVoice::Hammer && b->getChoice (L::pExciter) != rig::ModelVoice::Pick)) b->set (L::pRhythm + R::Mode, 0.0f);
             }
         }
+        if (go ("moves")) rollMoves (p, *b, rng, amount);
+        if (sounds) settle (*b, was);      // as loud as it was
         b->touched();
     }
-    else if (juce::StringArray { "mdirt", "mfilter", "mtape", "mglue", "mplay", "mrhythm" }.contains (part)) { if (auto* m = layers::read (e).section) rollMaster (*m, part, rng); }
-    else if (part == "mod") rollSource (p, n, rng);
+    else if (auto* mp = partFor (part))
+    {
+        auto* m = layers::read (e).section; if (m == nullptr) return;
+        bool done = false;
+        if (rng.nextFloat() >= swap (amount))
+        {
+            if (part == "mrhythm") varyRhythm (*m, M::pRhythm, rng, amount); else for (int i = mp->from; i <= mp->to; ++i) if (i != M::pDirtOut && i != M::pOut) nudge (*m, i, rng, push (amount));
+            m->set (mp->on, 1); done = true;
+        }
+        else if (following (p) && rng.nextFloat() >= fresh (p, amount))
+        {
+            // from a sound of that kind that uses it
+            const auto from = pool (p);
+            for (int tries = 0; tries < 8 && ! done; ++tries)
+            {
+                Parent d (e, from[(size_t) rng.nextInt ((int) from.size())]);
+                if (d.section == nullptr || d.section->getBase (mp->on) < 0.5f) continue;
+                for (int i = mp->from; i <= mp->to; ++i) { m->set (i, d.section->getBase (i)); if (part != "mrhythm" && i != M::pDirtOut && i != M::pOut) nudge (*m, i, rng, 0.12f); }
+                done = true;
+            }
+        }
+        if (! done) rollMaster (*m, part, rng);
+        m->touched();
+    }
+    else if (part == "mod") rollSource (p, n, rng, amount);
     else if (part == "route")
     {
         // how far one movement pushes one thing
         for (int i = 0; i < (int) e.mods.routes.size(); ++i)
-            if (auto& r = e.mods.routes[(size_t) i]; "route:" + r.target + ":" + juce::String (r.param) == key) e.mods.setAmount (i, somewhere (rng, 0.06f, 0.6f) * (rng.nextBool() ? 1.0f : -1.0f));
+            if (auto& r = e.mods.routes[(size_t) i]; "route:" + r.target + ":" + juce::String (r.param) == key) e.mods.setAmount (i, amount < 0.5f ? juce::jlimit (-1.0f, 1.0f, r.amount + push (amount) * (rng.nextFloat() - 0.5f)) : somewhere (rng, 0.06f, 0.6f) * (rng.nextBool() ? 1.0f : -1.0f));
     }
-    else if (part == "macros") for (int i = 0; i < rig::PlayBlock::numMacros; ++i) e.mods.play.set (rig::PlayBlock::pMacro1 + i, std::round (somewhere (rng, -65, 65)));
+    else if (part == "macros") for (int i = 0; i < rig::PlayBlock::numMacros; ++i) e.mods.play.set (rig::PlayBlock::pMacro1 + i, std::round (juce::jlimit (-100.0f, 100.0f, e.mods.play.getBase (rig::PlayBlock::pMacro1 + i) * (1.0f - amount) + somewhere (rng, -65, 65) * (0.12f + 0.88f * amount))));
     else if (part == "blend")
     {
         auto& pl = e.mods.play;
+        if (const int have = juce::roundToInt (pl.getBase (rig::PlayBlock::pCount)); have > 2 && rng.nextFloat() >= swap (amount))
+        {
+            for (int i = 0; i < have; ++i) for (int q : { rig::PlayBlock::pPathX1 + i, rig::PlayBlock::pPathY1 + i }) pl.set (q, juce::jlimit (0.04f, 0.96f, pl.getBase (q) + 0.5f * push (amount) * (rng.nextFloat() * 2.0f - 1.0f)));
+            nudge (pl, rig::PlayBlock::pTime, rng, push (amount) * 0.5f);
+            e.markDirty(); return;
+        }
         const int count = 5 + rng.nextInt (5);
         double a = rng.nextDouble() * 6.283;
         for (int i = 0; i < count; ++i)
@@ -320,7 +526,7 @@ void roll (SynsmithProcessor& p, const juce::String& key, juce::Random& rng)
         pl.set (rig::PlayBlock::pCount, (float) count); pl.set (rig::PlayBlock::pFollow, 1.0f);
         pl.set (rig::PlayBlock::pTime, std::round (std::exp (somewhere (rng, std::log (8.0f), std::log (110.0f)))));
     }
-    else if (part == "fx") { if (auto* b = dynamic_cast<rig::Block*> (e.findNode (key.fromFirstOccurrenceOf (":", false, false)))) rollEffect (e, *b, rng); }
+    else if (part == "fx") { if (auto* b = dynamic_cast<rig::Block*> (e.findNode (key.fromFirstOccurrenceOf (":", false, false)))) { if (rng.nextFloat() >= swap (amount)) varyEffect (e, *b, rng, amount); else rollEffect (e, *b, rng); } }
     else if (part == "fxchain")
     {
         // the locked effects stay where they are, the rest go, one to four new ones come in
@@ -328,9 +534,26 @@ void roll (SynsmithProcessor& p, const juce::String& key, juce::Random& rng)
         const auto v = layers::read (e);
         if (! master && ! juce::isPositiveAndBelow (n, (int) v.layers.size())) return;
         auto* target = master ? &e.getRoot() : v.layers[(size_t) n].chain;
+        const auto& now = master ? v.master : v.layers[(size_t) n].fx;
+        if (! now.empty() && rng.nextFloat() >= swap (amount)) { for (auto* b : now) if (! locked ("fx:" + juce::String (b->id))) varyEffect (e, *b, rng, amount); e.markDirty(); return; }
         juce::StringArray gone;
         for (auto* b : master ? v.master : v.layers[(size_t) n].fx) if (! locked ("fx:" + juce::String (b->id))) gone.add (b->id);
         for (auto& g : gone) e.remove (g);
+        if (following (p) && rng.nextFloat() >= fresh (p, amount))
+        {
+            // the effects of a sound of that kind
+            const auto from = pool (p);
+            for (int tries = 0; tries < 6; ++tries)
+            {
+                Parent d (e, from[(size_t) rng.nextInt ((int) from.size())]);
+                const auto* chain = &d.master;
+                if (! master) for (auto& f : d.fx) if (! f.empty()) { chain = &f; break; }
+                if (chain->empty() || (! master && chain == &d.master)) continue;
+                for (auto* f : *chain) { auto node = copyOf (e, *f); if (auto* b = dynamic_cast<rig::Block*> (node.get())) varyEffect (e, *b, rng, amount * 0.6f); e.insert (std::move (node), *target, -1); }
+                e.notifyGraphChanged(); e.markDirty();
+                return;
+            }
+        }
         using T = rig::NodeType;
         static const T kinds[] { T::Chorus, T::Phaser, T::Flanger, T::Tremolo, T::Delay, T::Delay, T::Reverb, T::Reverb, T::Reverb, T::Overdrive, T::Crusher, T::Vibe, T::Punish, T::Punish, T::Motion, T::Distortion };
         std::vector<T> pick;
@@ -344,27 +567,174 @@ void roll (SynsmithProcessor& p, const juce::String& key, juce::Random& rng)
     e.markDirty();
 }
 
-void rollAll (SynsmithProcessor& p, juce::Random& rng)
+void newMoves (SynsmithProcessor& p, int i, juce::Random& rng)
+{
+    for (auto& k : { juce::String ("moves"), "moves:" + juce::String (i), "layer:" + juce::String (i) }) if (p.locks.contains (k)) return;
+    if (auto* b = source (p.engine, i)) rollMoves (p, *b, rng, 1.0f);
+}
+
+juce::String oneOf (const SynsmithProcessor& p)
+{
+    static const std::pair<const char*, const char*> names[] { { "Bass", "bass" }, { "Loops", "beat" }, { "Rhythmic", "machine" }, { "Impacts", "hit" }, { "Dark", "pad" }, { "Drones", "drone" }, { "Evolving", "texture" }, { "Strings", "strings" }, { "Leads", "lead" }, { "Keys", "keys" }, { "Impossible", "instrument" } };
+    for (auto& [c, n] : names) if (p.filter.category.startsWith (c)) return n;
+    return p.filter.tags.isEmpty() ? juce::String ("sound") : p.filter.tags.joinIntoString (" ") + " sound";
+}
+
+bool held (const SynsmithProcessor& p, int i)
+{
+    for (auto* what : { "layer:", "timbre:", "amp:", "freq:", "rhythm:", "moves:", "fxchain:" }) if (p.locks.contains (what + juce::String (i))) return true;
+    const auto v = layers::read (const_cast<rig::Engine&> (p.engine));
+    if (! juce::isPositiveAndBelow (i, (int) v.layers.size())) return false;
+    for (auto* f : v.layers[(size_t) i].fx) if (p.locks.contains ("fx:" + juce::String (f->id))) return true;
+    for (auto& k : p.locks) if (k.startsWith ("route:" + juce::String (v.layers[(size_t) i].source->id) + ":")) return true;
+    return false;
+}
+
+void breed (SynsmithProcessor& p, juce::Random& rng, float amount)
 {
     auto locked = [&p] (const juce::String& k) { return p.locks.contains (k); };
+    auto& e = p.engine;
+    rig::Engine::UndoGroup group (e);
+    const auto from = pool (p);
+    const int first = from[(size_t) rng.nextInt ((int) from.size())];
+    // the one it is shaped like, and up to three more to take parts from (more of the same kind, if so few match)
+    std::vector<std::unique_ptr<Parent>> family;
+    family.push_back (std::make_unique<Parent> (e, first));
+    std::vector<int> others;
+    for (int i : from) if (i != first) others.push_back (i);
+    if (others.size() < 3) for (int i = 0; i < (int) library::patches().size(); ++i) if (i != first && juce::String (library::patches()[(size_t) i].category) == library::patches()[(size_t) first].category && std::find (others.begin(), others.end(), i) == others.end()) others.push_back (i);
+    for (int k = 0; k < 3 && ! others.empty(); ++k) { const int i = rng.nextInt ((int) others.size()); family.push_back (std::make_unique<Parent> (e, others[(size_t) i])); others.erase (others.begin() + i); }
+    auto& shape = *family[0];
+    std::vector<L*> relatives;
+    for (size_t k = 1; k < family.size(); ++k) for (auto* l : family[k]->layers) relatives.push_back (l);
+    const float cross = juce::jlimit (0.0f, 1.0f, (amount - 0.3f) * 1.4f);
+    /** A layer that does the same job in one of the others, or the shape's own. */
+    auto relative = [&] (L& own, float often) -> L&
+    {
+        if (relatives.empty() || rng.nextFloat() >= often) return own;
+        L* best = nullptr;
+        for (int k = 0; k < 4; ++k) if (auto* l = relatives[(size_t) rng.nextInt ((int) relatives.size())]; best == nullptr || unlike (*l, own) < unlike (*best, own)) best = l;
+        return unlike (*best, own) < 2.4f ? *best : own;
+    };
+
+    // as many layers as it has (a layer with something locked is never taken away)
+    int least = 1;
+    { const int n = (int) layers::read (e).layers.size(); for (int i = 0; i < n; ++i) if (held (p, i)) least = i + 1; }
+    const int want = juce::jmax (least, juce::jmin ((int) shape.layers.size(), layers::maxLayers));
+    while ((int) layers::read (e).layers.size() > want) { const auto was = layers::read (e).layers.size(); layers::removeLayer (e, (int) was - 1); if (layers::read (e).layers.size() == was) break; }
+    while ((int) layers::read (e).layers.size() < want) if (layers::addLayer (e) < 0) break;
+
+    const int count = juce::jmin ((int) layers::read (e).layers.size(), (int) shape.layers.size());
+    std::vector<bool> other ((size_t) count, false);         // layers that became another sort of thing than the shape's
+    for (int i = 0; i < count; ++i)
+    {
+        const juce::String at (":" + juce::String (i));
+        if (locked ("layer" + at)) continue;
+        auto ly = layers::read (e).layers[(size_t) i]; auto* b = ly.source; auto& own = *shape.layers[(size_t) i];
+        if (b == nullptr) continue;
+        const bool whole = ! held (p, i);
+        if (whole) { layers::setMuted (ly, false); layers::setSoloed (ly, false); for (int q : { (int) L::pTune, (int) L::pLow, (int) L::pHigh, (int) L::pModBy, (int) L::pModAmt, (int) L::pVVoices, (int) L::pVMode, (int) L::pVGlide, (int) L::pVBend, (int) L::pVLevel }) b->set (q, own.getBase (q)); }
+        if (! locked ("timbre" + at))
+        {
+            auto& t = relative (own, 0.25f + 0.65f * cross); juce::String err;
+            take (*b, t, timbreKnobs, rng, push (amount) * 0.7f);
+            if (! t.isModel()) b->loadWave (t.waveRef(), err);
+            else if (b->getChoice (L::pExciter) == rig::ModelVoice::Layer && b->getChoice (L::pModBy) == 0) b->set (L::pExciter, (float) rng.nextInt (4));
+            if (rng.nextFloat() < fresh (p, amount)) rollTimbre (p, *b, rng, 1.0f);
+            other[(size_t) i] = b->isModel() != own.isModel();
+        }
+        if (! locked ("amp" + at)) take (*b, relative (own, 0.5f * cross), ampKnobs, rng, push (amount) * 0.5f);
+        if (! locked ("freq" + at)) take (*b, relative (own, 0.7f * cross), freqKnobs, rng, push (amount) * 0.6f);
+        if (! locked ("rhythm" + at))
+        {
+            // the layers' rhythms fit each other as they are: mostly kept together
+            auto& r = relative (own, 0.25f * cross); const bool borrowed = &r != &own && r.getBase (L::pRhythm) > 0.5f && juce::roundToInt (r.getBase (L::pRhythm + R::From)) == 0 && own.getBase (L::pRhythm) > 0.5f;
+            for (int q : rhythmKnobs) b->set (q, (borrowed ? r : own).getBase (q));
+            if (b->getBase (L::pRhythm) > 0.5f) varyRhythm (*b, L::pRhythm, rng, amount * 0.7f);
+        }
+        if (whole) settle (*b, loudnessOf (own));
+        if (! locked ("fxchain" + at))
+        {
+            juce::StringArray gone; for (auto* f : ly.fx) if (! locked ("fx:" + juce::String (f->id))) gone.add (f->id);
+            for (auto& g : gone) e.remove (g);
+            for (auto* f : shape.fx[(size_t) i]) { auto node = copyOf (e, *f); if (auto* x = dynamic_cast<rig::Block*> (node.get())) varyEffect (e, *x, rng, amount * 0.6f); e.insert (std::move (node), *layers::read (e).layers[(size_t) i].chain, -1); }
+        }
+        b->touched();
+    }
+    // the effects on everything
+    if (! locked ("fxchain"))
+    {
+        auto* chain = &shape.master;
+        if (family.size() > 1 && rng.nextFloat() < 0.6f * cross) if (auto& c = family[(size_t) (1 + rng.nextInt ((int) family.size() - 1))]->master; ! c.empty()) chain = &c;
+        juce::StringArray gone; for (auto* f : layers::read (e).master) if (! locked ("fx:" + juce::String (f->id))) gone.add (f->id);
+        for (auto& g : gone) e.remove (g);
+        for (auto* f : *chain) { auto node = copyOf (e, *f); if (auto* x = dynamic_cast<rig::Block*> (node.get())) varyEffect (e, *x, rng, amount * 0.6f); e.insert (std::move (node), e.getRoot(), -1); }
+    }
+    e.notifyGraphChanged();
+    // the master section, a part at a time
+    if (auto* m = layers::read (e).section)
+    {
+        for (auto& part : parts)
+        {
+            if (locked (part.key)) continue;
+            const auto* s = shape.section;
+            if (family.size() > 1 && juce::String (part.key) != "mrhythm" && rng.nextFloat() < 0.5f * cross) s = family[(size_t) (1 + rng.nextInt ((int) family.size() - 1))]->section;
+            if (s == nullptr) continue;
+            for (int i = part.from; i <= part.to; ++i) { m->set (i, s->getBase (i)); if (i < M::pRhythm && i != M::pDirtOut && i != M::pOut) nudge (*m, i, rng, push (amount) * 0.5f); }
+        }
+        m->set (M::pStop, 0.0f); m->touched();
+    }
+    // what moves: as in the sound it is shaped like, if nothing about that is locked
+    bool any = false;
+    for (auto& k : p.locks) any = any || k.startsWith ("mod:") || k.startsWith ("moves") || k.startsWith ("route:") || k.startsWith ("layer:") || k == "blend" || k == "macros";
+    if (! any)
+    {
+        library::applyMoves (e, first);
+        for (int i : { 0, 1, 2, 9, 10, 11, 12 }) rollSource (p, i, rng, 0.2f * amount);      // (small enough to be the same shape)
+        for (int i = 0; i < count; ++i)
+        {
+            // something else is there now, and what moved the old thing may have nothing to hold: give it its own
+            auto* b = layers::read (e).layers[(size_t) i].source;
+            if (other[(size_t) i]) rollMoves (p, *b, rng, 1.0f); else rollMoves (p, *b, rng, 0.2f * amount);
+        }
+    }
+    else
+    {
+        if (! locked ("moves")) for (int i = 0; i < 3; ++i) if (const auto k = "mod:" + juce::String (rig::ModMatrix::firstPath + i); ! locked (k)) rollSource (p, rig::ModMatrix::firstPath + i, rng, amount);
+        for (int i = 0; i < count; ++i) if (! locked ("moves") && ! locked ("moves:" + juce::String (i)) && ! locked ("layer:" + juce::String (i))) rollMoves (p, *layers::read (e).layers[(size_t) i].source, rng, 1.0f);
+    }
+    e.markDirty();
+}
+
+void rollAll (SynsmithProcessor& p, juce::Random& rng, float amount)
+{
+    amount = juce::jlimit (0.0f, 1.0f, amount);
+    auto locked = [&p] (const juce::String& k) { return p.locks.contains (k); };
+    if (following (p) && amount >= 0.45f) { rig::Engine::UndoGroup group (p.engine); breed (p, rng, amount); levelSound (p); p.engine.presetName = "New " + oneOf (p); return; }
     rig::Engine::UndoGroup group (p.engine);
     const auto count = layers::read (p.engine).layers.size();
     for (size_t i = 0; i < count; ++i)
     {
-        roll (p, "layer:" + juce::String ((int) i), rng);
-        if (! locked ("layer:" + juce::String ((int) i)) && ! locked ("fxchain:" + juce::String ((int) i)) && ! layers::read (p.engine).layers[i].fx.empty()) roll (p, "fxchain:" + juce::String ((int) i), rng);
+        roll (p, "layer:" + juce::String ((int) i), rng, amount);
+        if (! locked ("layer:" + juce::String ((int) i)) && ! locked ("fxchain:" + juce::String ((int) i)) && ! layers::read (p.engine).layers[i].fx.empty()) roll (p, "fxchain:" + juce::String ((int) i), rng, amount);
     }
-    if (! locked ("moves")) for (int i = 0; i < 3; ++i) roll (p, "mod:" + juce::String (rig::ModMatrix::firstPath + i), rng);
-    roll (p, "blend", rng);
-    roll (p, "fxchain", rng);
-    // the master section: a little of it, and not always
+    if (! locked ("moves")) for (int i = 0; i < 3; ++i) roll (p, "mod:" + juce::String (rig::ModMatrix::firstPath + i), rng, amount);
+    roll (p, "blend", rng, amount);
+    if (swap (amount) > 0.0f || ! layers::read (p.engine).master.empty()) roll (p, "fxchain", rng, amount);
     if (auto* m = layers::read (p.engine).section)
     {
-        auto sometimes = [&] (const char* key, int on, float often) { if (locked (key)) return; m->set (on, 0.0f); if (rng.nextFloat() < often) roll (p, key, rng); };
+        // the master section: what is on is pushed; further right, it is a little of it, and not always
+        auto sometimes = [&] (const char* key, int on, float often)
+        {
+            if (locked (key)) return;
+            if (rng.nextFloat() >= swap (amount)) { if (m->getBase (on) > 0.5f) roll (p, key, rng, juce::jmin (0.25f, amount)); return; }
+            m->set (on, 0.0f); if (rng.nextFloat() < often) roll (p, key, rng, amount);
+            if (on == M::pRhythm && rng.nextFloat() < 0.8f) m->set (on, 0.0f);     // (mostly for the layers to follow)
+        };
         sometimes ("mdirt", M::pDirtOn, 0.2f); sometimes ("mfilter", M::pFilterOn, 0.15f); sometimes ("mtape", M::pTapeOn, 0.3f); sometimes ("mglue", M::pGlueOn, 0.35f); sometimes ("mrhythm", M::pRhythm, 0.4f);
-        if (! locked ("mrhythm") && rng.nextFloat() < 0.8f) m->set (M::pRhythm, 0.0f);     // (mostly for the layers to follow)
         m->set (M::pStop, 0.0f); m->touched();
     }
+    if (amount >= 0.45f) { levelSound (p); p.engine.presetName = "New " + oneOf (p); }
     p.engine.markDirty();
 }
 } // namespace ts::syndice

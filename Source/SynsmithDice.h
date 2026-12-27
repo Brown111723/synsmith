@@ -8,14 +8,18 @@ namespace ts
       "timbre:<layer>" "amp:<layer>" "freq:<layer>" "rhythm:<layer>" "moves:<layer>" (what moves in it), "layer:<layer>" (all of those), "mdirt" "mfilter" "mtape" "mglue" "mplay" "mrhythm" (the master section),
       "mod:<source>" (a movement's shape), "moves" (every movement and what it moves), "blend" (the pad's path), "macros",
       "route:<block>:<knob>" (how far one is pushed), "fxchain" (master) "fxchain:<layer>" "fx:<id>".
-    A locked key is left alone, by itself and as part of anything bigger. Tuning, range and voices never roll, and a rolled layer comes back as loud
-    as it was. Message thread. */
+    A locked key is left alone, by itself and as part of anything bigger. A rolled layer comes back as loud
+    as it was. Message thread.
+
+    How far: amount 0 nudges what is there, 1 puts anything there (from about a quarter on, parts begin to be replaced).
+    When the dice follow the browser's filter, what replaces a part comes from the sounds it shows - and everything at once,
+    past the middle, is a new sound of that kind, with its number of layers and their tuning. Nothing else rolls tuning, range or voices. */
 namespace syndice
 {
 rig::LayerBlock* source (rig::Engine&, int layer);
-void roll (SynsmithProcessor&, const juce::String& key, juce::Random&);
+void roll (SynsmithProcessor&, const juce::String& key, juce::Random&, float amount = 1.0f);
 /** Everything that isn't locked, as one undo step. */
-void rollAll (SynsmithProcessor&, juce::Random&);
+void rollAll (SynsmithProcessor&, juce::Random&, float amount = 1.0f);
 /** The sounds the dice breed from: the browser's filter's, or all of them. */
 std::vector<int> pool (const SynsmithProcessor&);
 }

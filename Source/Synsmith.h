@@ -24,6 +24,19 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     static std::function<juce::AudioProcessorEditor* (SynsmithProcessor&)>& editorFactory();
 
+    /** Every Synsmith open in this program (a song's other ones), oldest first. Message thread. */
+    static std::vector<SynsmithProcessor*> open();
+    const int id;
+    /** The track's name, when the host says, and the sound it is on. */
+    juce::String displayName() const;
+    /** The sound's name: the shelf's, or what the dice or Match made ("New bass", "Bass from Viva Emptiness"). */
+    juce::String soundName() const;
+    void updateTrackProperties (const TrackProperties&) override;
+    /** What Match matches: "" nothing yet, "open:<id>", "sound:<patch>", "kept:<name>", or "self": this sound as it was when
+        that was chosen (so another go starts from the same place). */
+    juce::String matchTo;
+    juce::ValueTree matchSelf;
+
     juce::AudioParameterChoice* sound = nullptr;
     /** The editor's locks: the parts the dice leave alone ("timbre:0", "layer:2", "fx:<id>"...). */
     juce::StringArray locks;
@@ -65,6 +78,7 @@ private:
         SynsmithProcessor& owner;
     } soundListener { *this };
     void soundChanged();
+    juce::String track; mutable juce::CriticalSection trackLock;
     bool loading = false;
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
 };

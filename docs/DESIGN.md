@@ -30,14 +30,25 @@ Rigsmith provides the engine (chains, splits, undo, effects, modulation). Three 
 
 - One oscillator per layer. If a sound needs two, it needs two layers.
 - No recordings.
-- The dice never touch tuning, range or voices.
+- The dice never touch tuning, range or voices, but for the big one following a filter (a bass needs a bass's tuning).
 - Quality over quantity: a sound earns its place by doing something the others don't.
 
-## Next (agreed ideas, not built yet)
+## Match, and dice that follow
 
-- **Dice, subtle to wild.** Where a dice is clicked sets how far it goes: left edge a nudge, right edge anything goes. It lights from left to right under the mouse. Every dice.
-- **Match**, a button beside the dice. Makes a sound that belongs with another one: pick the kind wanted in Browse (say bass, pulsing, dark), pick which Synsmith to match, press.
-  - The other sound comes from any Synsmith open in the same process (a shared list of instances, by track name when the host gives one); where the host keeps plug-ins apart, from a saved sound.
-  - Made from: a wave cut from the other sound rendered before its effects, its materials, dirt and movement speeds, and a donor preset from the Browse filter for the job (envelope, rhythm, register). A clean low layer is made separately for basses.
-  - Sound only. Notes, key and making room in the mix are Tracksmith's part, later.
-- **Dice follow the Browse filter in full** (proposed, awaiting a yes): rhythm, movement, effects, master and number of layers too, with rules for each category.
+- A dice's amount decides, part by part, whether what is there is nudged or replaced (`swap`, `push` in `DiceParts.h`).
+- With a filter, everything at once past the middle is `breed`: one sound of that kind gives the shape (layers, tuning,
+  rhythms, what moves), up to three more give parts to layers that do the same job (`unlike`), all of it pushed a little.
+  If nothing has everything chosen, the nearest do, the kind before the words.
+- `levelSound` plays the result to one side and brings it to the loudness the shelf's sounds are at.
+- `SynsmithMatch.*`: the other sound is rendered layer by layer, before its effects and with no rhythm; 24 moments of it
+  become harmonic strengths over its lowest note, and those a wave written into the project itself (`LayerBlock::cutRef`,
+  about 4 KB). Then `breed` for the job, and the wave, materials, dirt, room, tape and path times go in.
+- Synsmiths find each other through `SynsmithProcessor::open()`: the same program only. A host that keeps plug-ins apart
+  needs a kept sound (`Kept/*.xml` in the settings folder).
+
+## Next (agreed, not built yet)
+
+- Kitsmith: modelled pads, and Synsmith's look, browser, mixer and dice.
+- Tracksmith: the new versions of all three, connected. Claude offers three options for a new sound: near the closest
+  sound on the shelf, a blend, and something new; and can match one track's sound to another's, notes and mix included.
+- Rigsmith: Match, and live reactions (the kick ducks the pad, a guitar rings a modelled plate).

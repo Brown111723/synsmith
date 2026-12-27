@@ -1,4 +1,5 @@
 #include "SynsmithEditor.h"
+#include "SynsmithMatch.h"
 #include "SynsmithDice.h"
 #include <juce_dsp/juce_dsp.h>
 
@@ -275,7 +276,15 @@ void Tools::paint (juce::Graphics& g)
     const auto m = getMouseXYRelative().toFloat();
     auto d = r.removeFromLeft (r.getWidth() * 0.5f), l = r;
     const float s = juce::jmin (17.0f, d.getHeight() * 0.62f);
-    if (isMouseOver() && d.contains (m) && ! locked) card (g, d.reduced (1), 6.0f, chipOn);
+    const bool over = isMouseOver() && d.contains (m) && ! locked;
+    if (over)
+    {
+        // filled up to the mouse: how far this click would go
+        card (g, d.reduced (1), 6.0f, chipOn);
+        const float a = amountAt (m.x); juce::Graphics::ScopedSaveState ss (g);
+        juce::Path p; p.addRoundedRectangle (d.reduced (1), 6.0f); g.reduceClipRegion (p);
+        g.setColour (wave.interpolatedWith (col::warn, a).withAlpha (0.55f)); g.fillRect (d.withWidth (3.0f + a * (d.getWidth() - 4.0f)));
+    }
     if (isMouseOver() && l.contains (m)) card (g, l.reduced (1), 6.0f, chipOn);
     icons::drawDice (g, d.withSizeKeepingCentre (s, s), locked ? col::dim : col::text);
     icons::drawLock (g, l.withSizeKeepingCentre (s, s), locked ? col::warn : soft, locked);
@@ -283,13 +292,77 @@ void Tools::paint (juce::Graphics& g)
 void Tools::mouseDown (const juce::MouseEvent& e)
 {
     if (e.x >= getWidth() / 2) ed.toggleLock (key);
-    else if (! ed.isLocked (key)) ed.roll (key);
+    else if (! ed.isLocked (key)) ed.roll (key, amountAt (e.position.x));
     repaint();
 }
 juce::String Tools::getTooltip()
 {
     if (getMouseXYRelative().x >= getWidth() / 2) return ed.isLocked (key) ? "Locked: the dice leave this alone. Click to unlock." : "Lock: keep the dice off this.";
-    return ed.isLocked (key) ? "Locked." : key == "all" ? "Roll everything that isn't locked. The dice follow the filter in Browse." : "Roll this part.";
+    if (ed.isLocked (key)) return "Locked.";
+    const auto how = wordFor (amountAt ((float) getMouseXYRelative().x));
+    return (key == "all" ? "Roll everything that isn't locked: " : "Roll this: ") + how + ". Click further left for less, further right for more." + (key == "all" ? " It follows what you choose in Browse." : "");
+}
+
+//==============================================================================
+void MatchButton::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat(); const auto main = r.withTrimmedRight (arrow), end = r.withLeft (r.getRight() - arrow);
+    const auto m = getMouseXYRelative().toFloat(); const bool over = isMouseOver();
+    card (g, r, 7.0f, chip);
+    juce::Graphics::ScopedSaveState ss (g);
+    juce::Path p; p.addRoundedRectangle (r, 7.0f); g.reduceClipRegion (p);
+    if (over && end.contains (m)) { g.setColour (chipOn); g.fillRect (end); }
+    if (over && main.contains (m))
+    {
+        g.setColour (chipOn); g.fillRect (main);
+        if (target().isNotEmpty()) { const float a = juce::jlimit (0.0f, 1.0f, (m.x - 4.0f) / (main.getWidth() - 8.0f)); g.setColour (wave.interpolatedWith (col::warn, a).withAlpha (0.55f)); g.fillRect (main.withWidth (m.x)); }
+    }
+    label (g, "Match", main.withTrimmedLeft (3), 12.0f, true, col::text, juce::Justification::centred);
+    const auto c = end.getCentre(); juce::Path q; q.startNewSubPath (c.x - 5, c.y - 2); q.lineTo (c.x - 1, c.y + 2.5f); q.lineTo (c.x + 3, c.y - 2);
+    g.setColour (soft); g.strokePath (q, juce::PathStrokeType (1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+juce::String MatchButton::target() const
+{
+    const auto to = ed.proc.matchTo;
+    if (to.startsWith ("open:") && match::find (to.getTrailingIntValue()) != nullptr) return to;
+    if (to == "self" && ed.proc.matchSelf.isValid()) return to;
+    if (to.startsWith ("sound:") || (to.startsWith ("kept:") && match::kept().contains (to.substring (5)))) return to;
+    const auto o = match::others (ed.proc);
+    return o.size() == 1 ? "open:" + juce::String (o.front().id) : juce::String();
+}
+void MatchButton::mouseDown (const juce::MouseEvent& e)
+{
+    const float a = juce::jlimit (0.0f, 1.0f, (e.position.x - 4.0f) / ((float) getWidth() - arrow - 8.0f));
+    if (e.position.x > (float) getWidth() - arrow || e.mods.isPopupMenu()) { menu (0.35f); return; }
+    if (const auto t = target(); t.isNotEmpty()) go (t, a); else menu (a);
+}
+void MatchButton::go (const juce::String& to, float amount) { ed.proc.matchTo = to; ed.matchWith (to, amount); repaint(); }
+void MatchButton::menu (float amount)
+{
+    juce::PopupMenu m; juce::Component::SafePointer<MatchButton> s (this); const auto now = target();
+    auto item = [&] (juce::PopupMenu& to, const juce::String& name, const juce::String& what) { to.addItem (name, true, what == now, [s, what, amount] { if (s != nullptr) s->go (what, amount); }); };
+    m.addSectionHeader ("Make a sound that belongs with");
+    const auto o = match::others (ed.proc);
+    for (auto& x : o) item (m, x.name, "open:" + juce::String (x.id));
+    if (o.empty()) m.addItem ("(no other Synsmith is open)", false, false, [] {});
+    const auto k = match::kept();
+    if (! k.isEmpty()) { m.addSeparator(); for (auto& n : k) item (m, n, "kept:" + n); }
+    m.addSeparator();
+    if (ed.proc.matchSelf.isValid()) item (m, ed.matchName ("self") + " (as it was)", "self");
+    m.addItem ("This sound", [s, amount] { if (s == nullptr) return; const auto now2 = match::of (s->ed.proc); s->ed.proc.matchSelf = now2.state; if (now2.ok()) { s->ed.proc.matchSelf.setProperty ("name", s->ed.proc.soundName(), nullptr); s->go ("self", amount); } });
+    juce::PopupMenu lib; const auto& all = library::patches();
+    for (auto& c : library::categories()) { juce::PopupMenu q; for (int i = 0; i < (int) all.size(); ++i) if (c == all[(size_t) i].category) item (q, all[(size_t) i].name, "sound:" + juce::String (i)); lib.addSubMenu (c, q); }
+    m.addSubMenu ("A sound from the library", lib);
+    m.addSeparator();
+    m.addItem ("Keep this sound, to match later", [s] { if (s != nullptr) s->ed.keepForMatching(); });
+    if (! k.isEmpty()) { juce::PopupMenu q; for (auto& n : k) q.addItem (n, [n] { match::forget (n); }); m.addSubMenu ("Forget a kept sound", q); }
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (220));
+}
+juce::String MatchButton::getTooltip()
+{
+    if (getMouseXYRelative().x > getWidth() - (int) arrow) return "What to match";
+    const auto& f = ed.proc.filter; const auto t = target();
+    return "Make a sound that belongs with " + (t.isEmpty() ? juce::String ("another one") : ed.matchName (t)) + ". " + (f.isEmpty() ? "It keeps this one's shape: choose a kind in Browse first (bass, say) for something new." : "Its kind is what you chose in Browse. Left for close to it, right for a distant cousin.");
 }
 
 //==============================================================================

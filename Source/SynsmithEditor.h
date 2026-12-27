@@ -34,8 +34,13 @@ public:
     int selectedSource = 9;                       // the movement the Modulation page is on
     void openMovement (int source) { selectedSource = source; showPage (Modulation); rebuild(); }
 
-    void roll (const juce::String& key);
-    void rollAll();
+    /** amount: 0 a nudge, 1 anything (SynsmithDice.h). */
+    void roll (const juce::String& key, float amount = 1.0f);
+    void rollAll (float amount = 1.0f);
+    /** Match (SynsmithMatch.h): to "open:<id>", "sound:<patch>" or "kept:<name>". */
+    void matchWith (const juce::String& to, float amount);
+    juce::String matchName (const juce::String& to) const;
+    void keepForMatching();
     bool isLocked (const juce::String& key) const { return proc.locks.contains (key); }
     void toggleLock (const juce::String& key) { if (isLocked (key)) proc.locks.removeString (key); else proc.locks.add (key); repaint(); content.repaint(); }
 
@@ -72,6 +77,7 @@ private:
     };
     juce::OwnedArray<Tab> tabs;
     std::unique_ptr<ui::Tools> everything;
+    ui::MatchButton matcher { *this };
     std::unique_ptr<ui::Shelf> shelf;
     /** Help, when it is on. */
     struct Tips : juce::TooltipWindow { using juce::TooltipWindow::TooltipWindow; juce::String getTipFor (juce::Component& c) override { return SynsmithProcessor::tipsOn() ? juce::TooltipWindow::getTipFor (c) : juce::String(); } } tips { this, 600 };
