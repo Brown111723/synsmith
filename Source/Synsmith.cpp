@@ -1,11 +1,15 @@
 #include "Synsmith.h"
+#include "Library.h"
+#include "SynsmithLayers.h"
 
 namespace ts
 {
 SynsmithProcessor::SynsmithProcessor() : RigsmithProcessor (true)
 {
+    engine.mods.notesDrive = true;
     addParameter (sound = new juce::AudioParameterChoice (juce::ParameterID { "sound", 1 }, "Sound", sounds(), 0));
     sound->addListener (&soundListener);
+    loadSound (0);
 }
 
 SynsmithProcessor::~SynsmithProcessor()
@@ -14,33 +18,24 @@ SynsmithProcessor::~SynsmithProcessor()
     sound->removeListener (&soundListener);
 }
 
-juce::StringArray SynsmithProcessor::sounds() { return rig::Engine::getKeysPatchNames(); }
+juce::StringArray SynsmithProcessor::sounds() { return library::names(); }
 
 int SynsmithProcessor::soundFor (const juce::String& hint)
 {
     const auto h = hint.toLowerCase();
-    auto idx = [] (const char* name) { return juce::jmax (0, sounds().indexOf (name)); };
-    if (h.contains ("sub")) return idx ("Cinematic Sub");
-    if (h.contains ("bass")) return idx ("Bass");
-    if (h.contains ("choir") || h.contains ("vox")) return idx ("Ethereal Choir");
-    if (h.contains ("atmos") || h.contains ("texture") || h.contains ("ambient")) return idx ("Glass Grains");
-    if (h.contains ("pad")) return idx ("Pad");
-    if (h.contains ("string")) return idx ("Cinematic Strings");
-    if (h.contains ("brass") || h.contains ("horn")) return idx ("Cinematic Brass");
-    if (h.contains ("guitar")) return idx ("Clean Electric Guitar");
-    if (h.contains ("lead") || h.contains ("synth")) return idx ("Lead");
-    if (h.contains ("pluck") || h.contains ("arp")) return idx ("Pluck");
-    if (h.contains ("bell")) return idx ("Bell Layers");
-    if (h.contains ("organ")) return idx ("Organ");
-    if (h.contains ("rhodes") || h.contains ("electric piano") || h.contains ("ep")) return idx ("Electric Piano");
-    if (h.contains ("impact") || h.contains ("hit")) return idx ("Massive Impact");
-    return idx ("Piano");
+    static const std::pair<const char*, const char*> guide[] {
+        { "sub", "Below The Floor" }, { "bass", "Downward Pull" }, { "choir", "Frozen Choir" }, { "vox", "Cathedral Mouth" }, { "voice", "Cathedral Mouth" }, { "atmos", "Ash Field" },
+        { "texture", "Rust Blooming" }, { "ambient", "Ash Field" }, { "drone", "Reactor Floor" }, { "pad", "Viva Emptiness" }, { "string", "Ghost Of A String Section" }, { "organ", "Hell Priest Organ" },
+        { "lead", "Siren Of Rust" }, { "synth", "Fear The Sequence" }, { "pluck", "Pluck Of The Deep" }, { "arp", "Pluck Of The Deep" }, { "bell", "Bell That Forgets" }, { "key", "Piano Left Outside" },
+        { "piano", "Piano Left Outside" }, { "impact", "The Door Of The Vault" }, { "hit", "The Door Of The Vault" }, { "riser", "Riser To Nowhere" }, { "seq", "Fear The Sequence" } };
+    for (auto& [word, name] : guide) if (h.contains (word)) return juce::jmax (0, sounds().indexOf (name));
+    return 0;
 }
 
 void SynsmithProcessor::loadSound (int index)
 {
     index = juce::jlimit (0, sounds().size() - 1, index);
-    engine.loadKeysPatch (index);
+    library::load (engine, index);
     const juce::ScopedValueSetter<bool> guard (loading, true);
     if (sound->getIndex() != index) *sound = index;
 }
@@ -55,66 +50,38 @@ void SynsmithProcessor::soundChanged()
 
 void SynsmithProcessor::setStateInformation (const void* data, int size)
 {
-    // a project from before Synsmith 2: its sound, as the patch of the same name
-    if (auto x = getXmlFromBinary (data, size); x != nullptr && x->hasTagName ("KEYSMITH"))
-    {
-        static const juce::StringArray old { "Piano", "Electric Piano", "Organ", "Pad", "Strings", "Lead", "Pluck", "Bass" };
-        const int was = juce::roundToInt (x->getDoubleAttribute ("sound", 0.0) * (old.size() - 1));
-        loadSound (juce::jmax (0, sounds().indexOf (old[juce::jlimit (0, old.size() - 1, was)])));
-        return;
-    }
     RigsmithProcessor::setStateInformation (data, size);
+    // a project from the old engine has no layers to show: start it on a sound that does
+    if (layers::read (engine).layers.empty()) loadSound (0);
 }
 
 bool SynsmithProcessor::matches (int patch, const Filter& f)
 {
-    const auto& all = rig::Engine::getKeysPresets();
+    const auto& all = library::patches();
     if (! juce::isPositiveAndBelow (patch, (int) all.size())) return false;
     const auto& p = all[(size_t) patch];
-    if (f.category.isNotEmpty() && p.category != f.category) return false;
-    if (f.config.isNotEmpty() && p.config != f.config) return false;
+    if (f.category.isNotEmpty() && f.category != p.category) return false;
     if (f.favourites && ! favourites().contains (p.name)) return false;
+    const auto mine = library::tagsOf (patch);
     if (f.search.isNotEmpty())
-    {
-        bool hit = p.name.containsIgnoreCase (f.search) || p.description.containsIgnoreCase (f.search);
-        for (auto& t : p.allTags()) hit = hit || t.equalsIgnoreCase (f.search);
-        if (! hit) return false;
-    }
-    // tags: any of a group's, all of the groups chosen
-    if (! f.tags.isEmpty())
-    {
-        const auto mine = p.allTags();
-        for (auto& [group, tags] : rig::Engine::getKeysTagGroups())
-        {
-            bool asked = false, hit = false;
-            for (auto& t : tags)
-                if (f.tags.contains (t)) { asked = true; hit = hit || mine.contains (t); }
-            if (asked && ! hit) return false;
-        }
-    }
+        for (auto& word : juce::StringArray::fromTokens (f.search, " ", ""))
+            if (word.isNotEmpty() && ! (juce::String (p.name) + " " + p.description + " " + p.category + " " + mine.joinIntoString (" ")).containsIgnoreCase (word)) return false;
+    for (auto& t : f.tags) if (! mine.contains (t)) return false;
     return true;
 }
 
 std::vector<int> SynsmithProcessor::filtered() const
 {
     std::vector<int> out;
-    const int n = (int) rig::Engine::getKeysPresets().size();
+    const int n = (int) library::patches().size();
     for (int i = 0; i < n; ++i) if (matches (i, filter)) out.push_back (i);
     return out;
 }
 
 static juce::File favouritesFile()
 {
-    // one list for Synsmith on its own and inside Tracksmith; Keysmith's list, if there is one, carries over
     const auto data = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
-    const auto f = data.getChildFile ("Synsmith").getChildFile ("Favourites.txt");
-    if (! f.existsAsFile())
-        if (const auto old = data.getChildFile ("Tracksmith").getChildFile ("Keysmith Favourites.txt"); old.existsAsFile())
-        {
-            f.getParentDirectory().createDirectory();
-            old.copyFileTo (f);
-        }
-    return f;
+    return data.getChildFile ("Synsmith").getChildFile ("Favourites.txt");
 }
 
 juce::StringArray& SynsmithProcessor::favourites()

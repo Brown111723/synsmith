@@ -4,9 +4,8 @@
 
 namespace ts
 {
-/** Synsmith: Rigsmith as an instrument. The same rig - splits, modulation, effects, scenes, dice - with
-    MIDI in and Synth (wavetables) and Sampler (classic / stretch / granular) blocks in front instead of
-    amps. Its "Sound" parameter picks a starting patch (Piano, Pad, Lead... as the tracks ask for). */
+/** Synsmith: up to four layers, each one wave or one modelled object, then effects. Rigsmith's engine underneath
+    (splits, modulation, effects, undo) with MIDI in. Its "Sound" parameter picks from the library (Library.h). */
 class SynsmithProcessor : public RigsmithProcessor
 {
 public:
@@ -26,21 +25,18 @@ public:
     static std::function<juce::AudioProcessorEditor* (SynsmithProcessor&)>& editorFactory();
 
     juce::AudioParameterChoice* sound = nullptr;
-    /** The editor's locks: the parts the dice leave alone ("oscA", "filter", "fx:<id>"...). */
+    /** The editor's locks: the parts the dice leave alone ("timbre:0", "layer:2", "fx:<id>"...). */
     juce::StringArray locks;
     /** The layer the editor (and the dice's panel keys) is on. */
     int selectedLayer = 0;
-    /** Where the EASY page's morph puck is (0..1 each way). */
-    float morphX = 0.5f, morphY = 0.5f;
 
-    /** The browser's filter, which the dice follow: a category ("" = all), tags (any of a group's, all of the
-        groups), an oscillator configuration, a name search, favourites only. */
+    /** The browser's filter, which the dice follow: a category ("" = all), tags (all of them), a search, favourites only. */
     struct Filter
     {
-        juce::String category, config, search;
+        juce::String category, search;
         juce::StringArray tags;
         bool favourites = false;
-        bool isEmpty() const { return category.isEmpty() && config.isEmpty() && search.isEmpty() && tags.isEmpty() && ! favourites; }
+        bool isEmpty() const { return category.isEmpty() && search.isEmpty() && tags.isEmpty() && ! favourites; }
     };
     Filter filter;
     /** The dice breed from the patches the filter lets through (true), or roll anything (false). */

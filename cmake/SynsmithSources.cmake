@@ -3,7 +3,14 @@
 set(SYNSMITH_CORE_SOURCES
     ${SYNSMITH_DIR}/Source/Synsmith.cpp
     ${SYNSMITH_DIR}/Source/SynsmithDice.cpp
-    ${SYNSMITH_DIR}/Source/SynsmithLayers.cpp)
+    ${SYNSMITH_DIR}/Source/SynsmithLayers.cpp
+    ${SYNSMITH_DIR}/Source/Library.cpp
+    ${SYNSMITH_DIR}/Source/Patches.cpp
+    ${SYNSMITH_DIR}/Source/Preview.cpp)
 set(SYNSMITH_GUI_SOURCES
-    ${SYNSMITH_DIR}/Source/SynsmithEditor.cpp)
+    ${SYNSMITH_DIR}/Source/SynsmithEditor.cpp
+    ${SYNSMITH_DIR}/Source/Ui.cpp
+    ${SYNSMITH_DIR}/Source/SoundPage.cpp
+    ${SYNSMITH_DIR}/Source/MotionPages.cpp
+    ${SYNSMITH_DIR}/Source/EffectsPage.cpp)
 set(SYNSMITH_INCLUDE_DIRS ${SYNSMITH_DIR}/Source)

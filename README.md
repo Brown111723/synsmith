@@ -1,36 +1,56 @@
 # Synsmith
 
-Synsmith is the Tracksmith family's synthesizer (it used to be called Keysmith). It runs on its own, as a
-standalone app and a VST3 instrument, and it's built into [Tracksmith](https://github.com/brown111723/tracksmith).
+Synsmith is a synthesizer for sounds that haven't been heard before: steel beams bowed until they turn into gongs,
+glass that breathes, cables singing in the wind, waves that take two minutes to come round. It is made for dark,
+heavy, slowly moving music - game and film scores, industrial, metal. It runs as a VST3 instrument and a standalone
+app.
 
-It's built for dark, heavy, rhythmic music: game and film scores, industrial, metal, and melancholic rock.
+**Version 0.1 is a fresh start.** Projects and presets from Synsmith 1.x don't carry over.
 
-- **Up to four layers**, each any kind of synthesis, mixed freely in one patch: Classic (two wavetable / sample
-  oscillators), Sampler, or one of 15 engines - Virtual Analog, FM, Phase Distortion, Additive, Wavefolder,
-  String, Modal, Tube, Formant, Noise / Resonator, Ring / AM, Linear Arithmetic, Wave Terrain, Scanned, Vector
-- **EASY page**: an XY morph pad (a corner per layer), eight macros that move the whole patch (Bright, Bite,
-  Attack, Tail, Dirt, Width, Space, Motion) and dice for everything, the layers, the morph and the macros
-- **SYNTH page** for the layer you pick: its oscillators or engine, filter, envelopes and voice
-- **EFFECTS page**: every effect in a list on the left. Drag one between effects to add it, or onto an effect to
-  replace it. Each layer has its own chain, then a master chain. Drag titles to reorder or move effects between
-  chains; right-click for replace, bypass, dice, lock, duplicate, move, remove.
-- **458 patches in 13 categories** (Industrial & Mechanical, Cinematic & Hybrid, Metal & Heavy Rock, Dark &
-  Atmospheric, Bass, Leads, Pads, Keys, Plucks & Sequences, Guitars & Organic, Sound Effects, Strings, Choirs /
-  Brass / Winds), 27 of them multi-engine, each with a description and tags
-- **200 designed sources made in code** beside the recorded banks: 100 wavetables (Dark, Metal, Vocal,
-  Aggressive, Digital) and 100 sounds (Metals, Clangs, Impacts, Foley, Drones, Risers & FX, Industrial, Dark
-  Instruments), with 129 patches built on them
-- A **browser** by category, name, tags (instrument, character, mood, role, intensity, sound design), oscillator
-  configuration and favourites, and **dice that follow it**: filter to Metal + Distorted and every roll breeds a
-  new sound from those patches. Locked parts stay put.
-- Your favourites and saved patches are shared between Synsmith on its own and inside Tracksmith
+## Four layers, each one thing
 
-- **Motion**, a VAST-style rhythm machine: a 16-step gate with pump, a moving filter, two synced echoes, and a
-  convolution space with 22 impulse responses (rooms, tempo-locked rhythmic IRs, metal / rust / grain textures),
-  in any of eight orders
+A sound is up to four layers. Each is one **wave** or one **modelled object**, seen in three columns:
 
-Where it's going (see [docs/DESIGN.md](docs/DESIGN.md)): granular and spectral engines, and a much bigger library
-of designed sources and presets.
+- **Timbre** - a wavetable drawn as a landscape, with the path a note takes across it; or the object itself, with
+  where it is struck and where you are listening from
+- **Amplitude** - the note's real waveform with its ADSR drawn over it (attack down to 0.1 ms; Shift for fine)
+- **Frequency** - the note's real frequencies over time, with the filter's own ADSR as the edge between bright and
+  dark, and the range the layer keeps. Or the same as a spectrum
+
+Under them, what belongs to the whole layer: a **cloud** of grains made of its own sound (which can be frozen), what
+moves in it, and another layer to drive it.
+
+**Browsers with pictures** for waves, objects, loudness envelopes, filter envelopes and filters. Point at one to try
+it on the keys you're holding, click to keep it. Draw your own wave, load a file, keep your own envelopes.
+
+## The objects
+
+Worked out as they sound, no recordings. Each kind slides between two objects, in any material from flesh to steel,
+from five centimetres to fifty metres, and every knob can move while it rings:
+
+| Kind | From | To |
+|---|---|---|
+| Bars and plates | girder | sheet |
+| Bells and gongs | bell | gong |
+| Strings and cables | string | bridge cable |
+| Skins | drum | room-sized membrane |
+| Pipes and throats | pipe | throat |
+| Springs and chains | spring | chain |
+
+Hammer them, pick them, bow them, blow them, or let another layer set them ringing.
+
+## The pages
+
+- **Browse** - 47 sounds, by kind and by tag. The dice can follow what you've filtered
+- **Play** - a pad that blends the layers, by hand or along a path you draw, and eight macros that lean the whole
+  sound without moving any knob
+- **Sound** - the selected layer
+- **Modulation** - three paths you draw (up to ten minutes long), chaos, three LFOs, steps, three envelopes, and what
+  your hands do. Drag one over a page's tab and onto any knob there
+- **Effects** - each layer's own chain, then the master chain, in any order
+
+Every part has a **dice** (roll just that) and a **lock** (no dice touches it). Tuning never rolls, and a rolled layer
+comes back as loud as it was.
 
 ## Building
 
@@ -39,10 +59,11 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --target Synsmith_Standalone Synsmith_VST3
 ```
 
-Synsmith builds on [Rigsmith](https://github.com/brown111723/rigsmith), pinned in `CMakeLists.txt`. Local
-checkouts skip downloads: `-DSYNSMITH_JUCE_DIR`, `-DSYNSMITH_RIGSMITH_DIR`, `-DSYNSMITH_NAM_DIR`,
-`-DSYNSMITH_EIGEN_DIR`. Projects that build Synsmith in include `cmake/SynsmithSources.cmake`.
+Synsmith builds on [Rigsmith](https://github.com/brown111723/rigsmith), pinned in `CMakeLists.txt`. Local checkouts
+skip downloads: `-DSYNSMITH_JUCE_DIR`, `-DSYNSMITH_RIGSMITH_DIR`, `-DSYNSMITH_NAM_DIR`, `-DSYNSMITH_EIGEN_DIR`.
+`-DSYNSMITH_TESTS=ON` adds `SynsmithTests` (every sound builds, plays, sits level and dies away; dice, locks, saving);
+`SynsmithTests --trim` levels the library, `--render <folder>` writes it out as audio.
 
 ## Licence
 
-AGPL-3.0, like Rigsmith and Tracksmith. The sound banks are CC0: see Rigsmith's `Resources/keys`.
+AGPL-3.0, like Rigsmith. The wave banks are CC0: see Rigsmith's `Resources/keys`.

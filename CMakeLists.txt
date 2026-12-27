@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Synsmith VERSION 1.3.0 LANGUAGES C CXX)
+project(Synsmith VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,13 +32,13 @@ else()
     FetchContent_MakeAvailable(juce)
 endif()
 
-set(RIGSMITH_VERSION "0.33.0")
+set(RIGSMITH_VERSION "0.34.0")
 if(SYNSMITH_RIGSMITH_DIR)
     set(RIGSMITH_DIR ${SYNSMITH_RIGSMITH_DIR})
 else()
     FetchContent_Declare(rigsmith
         GIT_REPOSITORY https://github.com/brown111723/rigsmith.git
-        GIT_TAG 8f2eff6cd63701e65062018fe601168ed74d8cd2
+        GIT_TAG ef413db3561e7f49f2a35929c37faeb51e6ec9a1
         SOURCE_SUBDIR _sources_only_)
     FetchContent_MakeAvailable(rigsmith)
     set(RIGSMITH_DIR ${rigsmith_SOURCE_DIR})
@@ -168,3 +168,15 @@ target_link_libraries(Synsmith
     PUBLIC
         juce::juce_recommended_config_flags
         $<$<BOOL:${SYNSMITH_LTO}>:juce::juce_recommended_lto_flags>)
+
+# ---------------------------------------------------------------------------
+# The checks (no window): every sound plays, sits level and dies away; dice, locks, saving.
+# ---------------------------------------------------------------------------
+option(SYNSMITH_TESTS "Build SynsmithTests" OFF)
+if(SYNSMITH_TESTS)
+    juce_add_console_app(SynsmithTests PRODUCT_NAME "SynsmithTests")
+    target_sources(SynsmithTests PRIVATE Tests/SynsmithTests.cpp)
+    target_include_directories(SynsmithTests PRIVATE ${SYNSMITH_INCLUDE_DIRS} ${RIGSMITH_DIR}/Source $<TARGET_PROPERTY:Synsmith,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(SynsmithTests PRIVATE SYNSMITH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_PROPERTY:Synsmith,COMPILE_DEFINITIONS>)
+    target_link_libraries(SynsmithTests PRIVATE Synsmith)
+endif()
