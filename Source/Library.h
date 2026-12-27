@@ -3,6 +3,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Layer.h"
 #include "Engine/Master.h"
+#include "Engine/Shelves.h"
 
 namespace ts
 {
@@ -35,23 +36,8 @@ void load (rig::Engine&, int index);
 float trim (const juce::String& name);
 
 //------------------------------------------------------------------------------
-/** An envelope off the shelf. Loudness ones set the curve and punch too; filter ones how far they open it. */
-struct Envelope
-{
-    juce::String category, name;
-    float a = 1, d = 500, s = 80, r = 300;     // ms, ms, %, ms
-    float curve = 0, punch = 0;
-    float amount = 60;                          // filter only
-    bool mine = false;
-};
-/** forFilter: the filter's shelf, else loudness; the user's own at the end, under "Mine". */
-std::vector<Envelope> envelopes (bool forFilter);
-juce::StringArray envelopeCategories (bool forFilter);
-void apply (rig::LayerBlock&, const Envelope&, bool toFilter);
-Envelope read (const rig::LayerBlock&, bool fromFilter);
-/** Keeps one under a name (every project sees it). */
-void keep (Envelope, bool forFilter);
-void forget (const juce::String& name, bool forFilter);
+using rig::shelf::Envelope; using rig::shelf::envelopes; using rig::shelf::envelopeCategories; using rig::shelf::apply; using rig::shelf::read;
+using rig::shelf::keep; using rig::shelf::forget;
 
 /** A rhythm off the shelf. */
 struct Rhythm
@@ -72,11 +58,6 @@ Rhythm readRhythm (const rig::Block&, int base);
 void keep (const Rhythm&);
 void forgetRhythm (const juce::String& name);
 
-/** A modelled object off the shelf: its settings as text. */
-struct Object { const char* name; int kind; const char* settings; };
-const std::vector<Object>& objects();
-bool applyObject (rig::LayerBlock&, const juce::String& name, juce::StringArray* problems = nullptr);
-/** The shelf object nearest to what a layer is now. */
-juce::String objectName (const rig::LayerBlock&);
+using rig::shelf::Object; using rig::shelf::objects; using rig::shelf::applyObject; using rig::shelf::objectName;
 }
 } // namespace ts

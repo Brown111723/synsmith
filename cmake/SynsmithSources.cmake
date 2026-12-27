@@ -8,8 +8,7 @@ set(SYNSMITH_CORE_SOURCES
     ${SYNSMITH_DIR}/Source/Library.cpp
     ${SYNSMITH_DIR}/Source/Patches.cpp
     ${SYNSMITH_DIR}/Source/Patches2.cpp
-    ${SYNSMITH_DIR}/Source/Patches3.cpp
-    ${SYNSMITH_DIR}/Source/Preview.cpp)
+    ${SYNSMITH_DIR}/Source/Patches3.cpp)
 set(SYNSMITH_GUI_SOURCES
     ${SYNSMITH_DIR}/Source/SynsmithEditor.cpp
     ${SYNSMITH_DIR}/Source/Ui.cpp
