@@ -44,9 +44,16 @@ Rigsmith provides the engine (chains, splits, undo, effects, modulation). Three 
   become harmonic strengths over its lowest note, and those a wave written into the project itself (`LayerBlock::cutRef`,
   about 4 KB). Then `breed` for the job, and the wave, materials, dirt, room, tape and path times go in.
 - The instruments find each other through `rig::kin` (Rigsmith, `Engine/Kin.h`): a `Member` has a name, its track and its
-  sound as a tree, the same for a Synsmith and a Kitsmith. The same program only. A host that keeps plug-ins apart
+  sound as a tree, the same for a Synsmith, a Kitsmith and a Rigsmith. The same program only. A host that keeps plug-ins apart
   needs a kept sound (`Kept/*.xml` in the settings folder).
 
-## Next (agreed, not built yet)
+## Hearing other tracks
 
-- Rigsmith: Match, and live reactions (the kick ducks the pad, a guitar rings a modelled plate).
+- `rig::kin::Wire` (Rigsmith, `Engine/Wire.h`): each instrument leaves its sound on a ring, one per part, written only while
+  someone listens. An `Ear` reads it without locks: this block if the other has played already, else the last one.
+- What an ear hears is saved as id, track and part, so renaming or copying a track doesn't lose it. It belongs to the
+  project, not to the sound: loading or rolling a sound leaves it alone, and so does Make room (`Engine::duckDb`).
+- `TrackMod` is the modulation source; `RigBuses::heard` carries the same audio to a layer's "Modulated by" and to
+  Rigsmith's Resonator.
+- A guitar rig has no layers: its SOUND carries a wave cut from what was played last, run again through a copy of the rig, or
+  from a pluck if nothing was (`Engine/RigMatch.h`).

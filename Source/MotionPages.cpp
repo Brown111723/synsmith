@@ -103,7 +103,7 @@ public:
     {
         juce::PopupMenu m; const int cur = route(); const int src = cur >= 0 ? ed.engine().mods.routes[(size_t) cur].source : -1;
         m.addItem ("Nothing", true, src < 0, [this] { ed.engine().checkpoint(); if (const int r = route(); r >= 0) ed.engine().removeModRoute (r); words(); repaint(); });
-        for (int s : { 9, 10, 11, 12, 0, 1, 2, 6, 14, 15 }) m.addItem (nameOf (ed.engine().mods.source (s)), true, src == s, [this, s] { auto& e = ed.engine(); e.checkpoint(); float a = 0.3f; if (const int r = route(); r >= 0) { a = e.mods.routes[(size_t) r].amount; e.removeModRoute (r); } e.addModRoute (s, "play", param, a); words(); repaint(); });
+        for (int s : { 9, 10, 11, 12, 0, 1, 2, 6, 14, 15, 18, 19 }) m.addItem (nameOf (ed.engine().mods.source (s)), true, src == s, [this, s] { auto& e = ed.engine(); e.checkpoint(); float a = 0.3f; if (const int r = route(); r >= 0) { a = e.mods.routes[(size_t) r].amount; e.removeModRoute (r); } e.addModRoute (s, "play", param, a); words(); repaint(); });
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&pick));
     }
     SynsmithEditor& ed; int param; juce::String name; Press pick { "", true };
@@ -332,12 +332,32 @@ public:
     explicit ModulationPage (SynsmithEditor& e) : Page (e), all (e, "moves"), one (e, "mod:9"), big (*this)
     {
         for (int s : { 9, 10, 11, 12, 0, 1, 2, 6, 3, 4, 5 }) addAndMakeVisible (rows.add (new Row (*this, s, false)));
-        for (int s : { 13, 14, 15, 16, 17 }) addAndMakeVisible (rows.add (new Row (*this, s, true)));
+        for (int s : { 13, 14, 15, 16, 17, 18, 19 }) addAndMakeVisible (rows.add (new Row (*this, s, true)));
         add.onClick = [this] { targetMenu(); }; add.setTooltip ("Choose something for this to move (or drag it onto a knob on the Sound page)");
         for (juce::Component* c : std::initializer_list<juce::Component*> { &all, &one, &big, &add }) addAndMakeVisible (c);
         view.setViewedComponent (&list, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (8); addAndMakeVisible (view);
+        room.setTooltip ("Everything here dips this far each time Track A plays: a pad making room for a kick. It belongs to the track, so it stays when you change or roll the sound");
+        back.setTooltip ("How long it takes to come back up"); addChildComponent (room); addChildComponent (back);
     }
     rig::Modulator& mod() { return ed.engine().mods.source (ed.selectedSource); }
+    /** 0 Track A, 1 Track B, -1 something else. */
+    int trackNow() const { return ed.selectedSource - M::firstTrack; }
+
+    /** "Make room 12 dB": the whole sound dipping while Track A plays. Drag it. */
+    struct Room : juce::Component, juce::SettableTooltipClient
+    {
+        Room (SynsmithEditor& e, juce::String n, std::atomic<float>& v, float lo, float hi, float mid, juce::String u) : ed (e), name (std::move (n)), value (v), range (lo, hi), unit (std::move (u)) { range.setSkewForCentre (mid); setMouseCursor (juce::MouseCursor::UpDownLeftRightResizeCursor); }
+        void paint (juce::Graphics& g) override
+        {
+            const auto r = getLocalBounds().toFloat(); card (g, r, 7, isMouseOver() ? chipOn : chip); const float v = value.load(); const auto c = ed.engine().mods.source (M::firstTrack).getColour();
+            { juce::Graphics::ScopedSaveState ss (g); juce::Path p; p.addRoundedRectangle (r, 7); g.reduceClipRegion (p); g.setColour (c.withAlpha (0.22f)); g.fillRect (r.withWidth (r.getWidth() * range.convertTo0to1 (juce::jlimit (range.start, range.end, v)))); }
+            label (g, name, r.reduced (12, 0), 12, true, col::text); label (g, v < 0.05f ? juce::String ("Off") : juce::String (juce::roundToInt (v)) + " " + unit, r.reduced (12, 0), 12, false, soft, juce::Justification::centredRight);
+        }
+        void mouseDown (const juce::MouseEvent&) override { from = range.convertTo0to1 (juce::jlimit (range.start, range.end, value.load())); }
+        void mouseDrag (const juce::MouseEvent& e) override { value = range.convertFrom0to1 (juce::jlimit (0.0f, 1.0f, from + (float) (e.getDistanceFromDragStartX() - e.getDistanceFromDragStartY()) * (e.mods.isShiftDown() ? 0.0008f : 0.005f))); repaint(); }
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); } void mouseExit (const juce::MouseEvent&) override { repaint(); }
+        SynsmithEditor& ed; juce::String name; std::atomic<float>& value; juce::NormalisableRange<float> range; juce::String unit; float from = 0;
+    };
     void select (int s) { ed.selectedSource = s; build(); }
 
     struct Row : juce::Component, juce::SettableTooltipClient
@@ -438,12 +458,14 @@ public:
     {
         knobs.clear(); menus.clear(); targets.clear();
         auto& m = mod(); one.key = "mod:" + juce::String (ed.selectedSource);
+        const int track = trackNow(); room.setVisible (track == 0); back.setVisible (track == 0);
+        if (track >= 0) { auto* p = menus.add (new Press (hearsText (ed, track), true)); p->setTooltip ("Which track it listens to"); p->onClick = [this, p, track] { hearMenu (ed, p, track, [this] { build(); }); }; addAndMakeVisible (p); }
         for (int i = 0; i < m.numParams(); ++i)
         {
             const auto& s = m.getSpecs()[(size_t) i]; if ((s.id.startsWith ("s") || s.id.startsWith ("y")) && s.id.substring (1).containsOnly ("0123456789") && s.id.length() > 1) continue;
             if (s.id == "threshold" || s.id == "depth" || s.id == "polarity") continue;
             if (s.isChoice()) { auto* p = menus.add (new Press (word (i), true)); p->setTooltip (s.name); p->onClick = [this, i, p] { juce::PopupMenu menu; auto& q = mod(); const auto names = q.getChoiceNames (i); for (int k = 0; k < names.size(); ++k) menu.addItem (names[k], true, q.getChoice (i) == k, [this, i, k, p] { ed.engine().checkpoint(); mod().set (i, (float) k); mod().touched(); ed.changed(); p->text = word (i); resized(); repaint(); }); menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (p)); }; addAndMakeVisible (p); }
-            else { auto* c = knobs.add (new Cell (ed, { &m, i }, s.name, m.getColour())); addAndMakeVisible (c); }
+            else if (! s.toggle) { auto* c = knobs.add (new Cell (ed, { &m, i }, s.name, m.getColour())); addAndMakeVisible (c); }
         }
         for (int i = 0; i < (int) ed.engine().mods.routes.size(); ++i) if (ed.engine().mods.routes[(size_t) i].source == ed.selectedSource && ed.engine().findModTarget (ed.engine().mods.routes[(size_t) i].target) != nullptr) list.addAndMakeVisible (targets.add (new Target (*this, i)));
         for (auto* r : rows) r->repaint();
@@ -455,18 +477,19 @@ public:
     void paint (juce::Graphics& g) override
     {
         card (g, { 14, 0, 300, 714 }); card (g, { 324, 0, 942, 714 });
-        label (g, "Movements", { 28, 12, 200, 32 }, 14, true, col::bright); label (g, "From your playing", { 28, 576, 260, 20 }, 13, true, col::bright); label (g, "Drag any of these onto a knob.", { 28, 684, 280, 18 }, 12, false, soft);
+        label (g, "Movements", { 28, 12, 200, 32 }, 14, true, col::bright); label (g, "From your playing", { 28, 532, 260, 20 }, 13, true, col::bright); label (g, "From other tracks", { 28, 634, 260, 20 }, 13, true, col::bright); label (g, "Drag any of these onto a knob.", { 28, 692, 280, 16 }, 12, false, soft);
         label (g, nameOf (mod()), { 338, 10, 120, 32 }, 14, true, mod().getColour()); label (g, nameOf (mod()) + " moves", { 338, 388, 300, 34 }, 14, true, col::bright);
         if (targets.isEmpty()) label (g, "Nothing yet. Add a target, or drag it onto a knob on the Sound page.", { 338, 440, 914, 60 }, 12, false, soft);
     }
     void resized() override
     {
         all.setBounds (242, 12, 58, 32); int y = 54, k = 0;
-        for (auto* r : rows) { if (! r->compact) { r->setBounds (28, y, 272, 42); y += 47; } }
-        int x = 28; y = 602; for (auto* r : rows) if (r->compact) { const int w = juce::roundToInt (widthOf (mod2 (r->src), 12, true)) + 24; if (x + w > 300) { x = 28; y += 38; } r->setBounds (x, y, w, 32); x += w + 6; ++k; }
+        for (auto* r : rows) { if (! r->compact) { r->setBounds (28, y, 272, 39); y += 43; } }
+        int x = 28; y = 556; for (auto* r : rows) if (r->compact) { if (r->src == M::firstTrack) { x = 28; y = 656; } const int w = juce::roundToInt (widthOf (mod2 (r->src), 12, true)) + 24; if (x + w > 300) { x = 28; y += 36; } r->setBounds (x, y, w, 32); x += w + 6; ++k; }
+        back.setBounds (1252 - add.wants() - 176, 389, 170, 32); room.setBounds (back.getX() - 196, 389, 190, 32);
         int r = 1252; one.setBounds (r - 58, 10, 58, 32); r -= 64;
-        for (int i = menus.size(); --i >= 0;) { const int w = menus[i]->wants(); menus[i]->setBounds (r - w, 10, w, 32); r -= w + 6; }
-        for (int i = knobs.size(); --i >= 0;) { const int w = juce::roundToInt (widthOf (knobs[i]->name, 12, true)) + 74; if (r - w < 440) { knobs[i]->setVisible (false); continue; } knobs[i]->setVisible (true); knobs[i]->setBounds (r - w, 10, w, 32); r -= w + 6; }
+        for (int i = menus.size(); --i >= 0;) { const int w = menus[i]->wants(); if (i == 0 && trackNow() >= 0) { menus[0]->setBounds (400, 10, w, 32); continue; } menus[i]->setBounds (r - w, 10, w, 32); r -= w + 6; }
+        for (int i = knobs.size(); --i >= 0;) { const int w = juce::roundToInt (widthOf (knobs[i]->name, 12, true)) + 74; if (r - w < (trackNow() >= 0 ? menus[0]->getRight() + 8 : 440)) { knobs[i]->setVisible (false); continue; } knobs[i]->setVisible (true); knobs[i]->setBounds (r - w, 10, w, 32); r -= w + 6; }
         big.setBounds (324, 52, 942, 326); add.setBounds (1252 - add.wants(), 389, add.wants(), 32);
         view.setBounds (338, 430, 914, 272); list.setSize (view.getWidth() - 10, juce::jmax (view.getHeight(), targets.size() * 38)); for (int i = 0; i < targets.size(); ++i) targets[i]->setBounds (0, i * 38, list.getWidth(), 38);
     }
@@ -484,6 +507,7 @@ public:
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&add));
     }
 private:
+    Room room { ed, "Make room", ed.engine().duckDb, 0.0f, 36.0f, 10.0f, "dB" }, back { ed, "Comes back", ed.engine().duckReleaseMs, 20.0f, 2000.0f, 200.0f, "ms" };
     Tools all, one; Big big; Press add { "Add a target", true }; juce::OwnedArray<Row> rows; juce::OwnedArray<Cell> knobs; juce::OwnedArray<Press> menus; juce::OwnedArray<Target> targets; juce::Viewport view; juce::Component list; int t = 0;
 };
 }

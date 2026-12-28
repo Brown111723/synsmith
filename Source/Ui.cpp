@@ -566,6 +566,25 @@ void drawMovement (juce::Graphics& g, juce::Rectangle<float> r, const rig::Modul
     g.setColour (c); g.strokePath (p, juce::PathStrokeType (th, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
+juce::String hearsText (SynsmithEditor& ed, int which) { const auto h = rig::kin::earName (ed.engine().mods.track (which).ear.hears()); return h.isEmpty() ? juce::String ("Choose a track") : h; }
+void hearMenu (SynsmithEditor& ed, juce::Component* at, int which, std::function<void()> then)
+{
+    juce::PopupMenu m; const auto now = ed.engine().mods.track (which).ear.hears(), name = rig::kin::earName (now); bool here = false;
+    auto choose = [&ed, which, then] (const juce::String& ref) { return [&ed, which, then, ref] { ed.engine().hearTrack (which, ref); then(); }; };
+    m.addItem ("Nobody", true, now.isEmpty(), choose ({})); m.addSeparator();
+    const auto all = rig::kin::audible (ed.engine().kinMe); int last = -1;
+    for (auto& h : all) { if (last >= 0 && last != h.id) m.addSeparator(); last = h.id; const bool on = now.isNotEmpty() && h.name == name; here = here || on; m.addItem (h.name, true, on, choose (h.ref)); }
+    if (all.empty()) m.addItem ("(nothing else is open)", false, false, [] {});
+    if (now.isNotEmpty() && ! here) m.addItem (name + " (not here now)", false, true, [] {});
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (at).withMinimumWidth (200));
+}
+int whoHears (SynsmithEditor& ed, const juce::String& ref)
+{
+    auto& e = ed.engine(); const auto name = rig::kin::earName (ref);
+    for (int i = 0; i < 2; ++i) if (e.mods.track (i).ear.set() && rig::kin::earName (e.mods.track (i).ear.hears()) == name) return i;
+    const int i = ! e.mods.track (0).ear.set() ? 0 : ! e.mods.track (1).ear.set() || e.trackInUse (0) ? 1 : 0; e.hearTrack (i, ref); return i;
+}
+
 juce::String pretty (const juce::String& n) { return n.replace (" Table", ""); }
 juce::String layerName (const rig::LayerBlock& b) { return b.isModel() ? library::objectName (b) : pretty (b.waveName()); }
 juce::String nameOf (const rig::Modulator& m)

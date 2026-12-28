@@ -134,6 +134,12 @@ private:
     SynsmithEditor& ed;
 };
 
+/** Track A (0) and Track B (1): "Drums - Kick", or "Choose a track"; a menu of everything that can be heard, to choose from. */
+juce::String hearsText (SynsmithEditor&, int which);
+void hearMenu (SynsmithEditor&, juce::Component* at, int which, std::function<void()> then);
+/** The one of the two that hears this, making one do so if neither does: the one that is free, else Track B. */
+int whoHears (SynsmithEditor&, const juce::String& ref);
+
 //==============================================================================
 /** The shelf: a browser with pictures - waves, objects, envelopes, filters. What you point at is tried on the layer
     straight away (hold a key to hear it); clicking keeps it, leaving puts back what was there. */

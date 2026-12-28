@@ -43,7 +43,7 @@ Source ofSound (rig::Engine& e, int patch)
 std::vector<Other> others (const SynsmithProcessor& me)
 {
     std::vector<Other> v;
-    for (auto* m : rig::kin::all()) if (m != &me) v.push_back ({ m->kinId, m->kinName() });
+    for (auto* m : rig::kin::all()) if (m != &me && ! m->kinPlaysOnly()) v.push_back ({ m->kinId, m->kinName() });
     return v;
 }
 using rig::kin::partsOf; using rig::kin::plainName;
@@ -76,6 +76,7 @@ bool make (SynsmithProcessor& p, const Source& from, juce::Random& rng, float am
         if (b->isModel()) models.push_back (std::move (b));
     }
     M theirs; const bool hasSection = ! section.empty(); if (hasSection) theirs.fromState (section.front());
+    for (auto& d : juce::StringArray::fromTokens (from.state["dirts"].toString(), " ", "")) dirts.push_back (d.getFloatValue());   // (a guitar rig's)
     if (hasSection && theirs.getBase (M::pDirtOn) > 0.5f) dirts.push_back (theirs.getBase (M::pDirtType));
 
     const juce::String kind (p.filter.category);

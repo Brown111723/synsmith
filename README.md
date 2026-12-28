@@ -69,9 +69,16 @@ middle, makes a new sound of that kind, with its own number of layers and their 
 
 **Match** makes a sound that belongs with another one. Put a pad on one track, open Synsmith on the next, choose Bass in
 Browse and press Match: a wave is cut out of the pad and played by the bass, with the pad's materials, dirt, room and
-speeds, and a plain low layer under it. It matches any other Synsmith or Kitsmith open in the same program
+speeds, and a plain low layer under it. It matches any other Synsmith, Kitsmith or Rigsmith open in the same program
 (in Tracksmith, by its track's name), this sound itself, any
 sound in the library, or one you kept earlier. Left to right, again, is close to distant.
+
+## Other tracks, live
+
+**Track A** and **Track B** on the Modulation page listen to another track while it plays: a kick can shut the filter, a
+guitar can open it, a snare can throw a macro. From a Kitsmith, choose one drum by itself. **Make room** dips the whole
+sound while Track A plays, and stays with the track when you change the sound. A layer can be modulated by another track too:
+set a modelled object's strike to Layer and a guitar rings it. (In Tracksmith, or any host that runs them in one program.)
 
 ## Building
 

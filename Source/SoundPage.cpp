@@ -512,7 +512,7 @@ public:
         source.setText (layerName (*b));
         type.setText (b->formatValue (L::pFType, b->getBase (L::pFType)));
         const auto from = b->getChoice (L::pModBy);
-        by.setText (from == 0 ? "Nothing" : "Layer " + juce::String (from));
+        by.setText (from == 0 ? "Nothing" : from > 4 ? hearsText (ed, from - 5) : "Layer " + juce::String (from));
         const int md = b->getChoice (L::pVMode);
         play.setText (md == 0 ? juce::String (juce::roundToInt (b->getBase (L::pVVoices))) + ", poly" : md == 1 ? "Mono" : "Legato");
         then.setText (thenText());
@@ -611,6 +611,10 @@ private:
             if (i == ed.proc.selectedLayer + 1) continue;
             m.addItem (i == 0 ? juce::String ("Nothing") : "Layer " + juce::String (i) + ", " + layerName (*ed.layer (i - 1)), true, b->getChoice (L::pModBy) == i, [this, i] { if (auto* q = ed.layer()) { ed.engine().checkpoint(); q->set (L::pModBy, (float) i); q->touched(); ed.changed(); words(); } });
         }
+        // or something playing on another track
+        m.addSeparator(); m.addSectionHeader ("Another track, live"); const auto heard = rig::kin::audible (ed.engine().kinMe); const int from = b->getChoice (L::pModBy);
+        if (heard.empty()) m.addItem ("(nothing else is open)", false, false, [] {});
+        for (auto& h : heard) m.addItem (h.name, true, from > 4 && rig::kin::earName (ed.engine().mods.track (from - 5).ear.hears()) == h.name, [this, h] { if (auto* q = ed.layer()) { ed.engine().checkpoint(); q->set (L::pModBy, (float) (5 + whoHears (ed, h.ref))); q->touched(); ed.changed(); words(); } });
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&by));
     }
     void voiceMenu()
