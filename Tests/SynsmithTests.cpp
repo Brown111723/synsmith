@@ -144,16 +144,16 @@ static void diceChecks (int rolls)
     {
         // a wave cut from a sound has that sound's harmonics, and a project keeps it
         SynsmithProcessor p; p.prepareToPlay (48000.0, 256); p.loadSound (library::names().indexOf ("Viva Emptiness"));
-        const auto src = match::of (p); const auto m = match::moments (src); const auto ref = match::cut (src); juce::String err; LB b; const bool loads = b.loadWave (ref, err);
+        const auto src = match::of (p); const auto m = rig::kin::moments (src.state); const auto ref = match::cut (src); juce::String err; LB b; const bool loads = b.loadWave (ref, err);
         double same = 0; if (loads && ! m.empty()) { juce::ValueTree v ("SOUND"); b.set (LB::pUni, 1); b.set (LB::pFType, 5); b.set (LB::pPos, 0); b.set (LB::pTune, -24); auto s = b.toState(); s.setProperty ("part", "layer", nullptr); float low = 0; for (auto& l : layers::read (p.engine).layers) low = juce::jmin (low, l.source->getBase (LB::pTune)); b.set (LB::pTune, juce::jmax (-24.0f, std::floor (low / 12 + 0.01f) * 12)); s = b.toState(); s.setProperty ("part", "layer", nullptr); v.appendChild (s, nullptr);
-            const auto n = match::moments ({ "x", v }); double x = 0, y = 0, z = 0; for (size_t h = 0; h < 64; ++h) { const double q = std::sqrt (m[0][h]), w = std::sqrt (n[0][h]); x += q * w; y += q * q; z += w * w; } same = x / std::sqrt (y * z); }
+            const auto n = rig::kin::moments (v); double x = 0, y = 0, z = 0; for (size_t h = 0; h < 64; ++h) { const double q = std::sqrt (m[0][h]), w = std::sqrt (n[0][h]); x += q * w; y += q * q; z += w * w; } same = x / std::sqrt (y * z); }
         LB c; c.fromState (b.toState()); check (loads && same > 0.93 && c.waveRef() == ref && c.wave()->frames == 24 && ref.length() < 6000, "a wave cut from a pad has its harmonics (" + juce::String (same, 3) + "), and a project keeps it (" + juce::String (ref.length()) + " letters)");
     }
     {
         // Match: another Synsmith's pad into a bass
         SynsmithProcessor one, two; for (auto* p : { &one, &two }) p->prepareToPlay (48000.0, 256);
         juce::AudioProcessor::TrackProperties tp; tp.name = juce::String ("Dark pad"); one.updateTrackProperties (tp); one.loadSound (library::names().indexOf ("Viva Emptiness"));
-        const auto found = match::others (two); check (found.size() == 1 && found[0].name == "Dark pad: Viva Emptiness" && match::find (found[0].id) == &one, "one Synsmith finds the other by its track");
+        const auto found = match::others (two); check (found.size() == 1 && found[0].name == "Dark pad: Viva Emptiness" && rig::kin::find (found[0].id) == &one, "one Synsmith finds the other by its track");
         const auto pads = library::names(); int ok = 0, broken = 0, uses = 0, sub = 0, n = 0; double t0 = juce::Time::getMillisecondCounterHiRes(), slowest = 0; juce::StringArray louds;
         for (int k = 0; k < rolls * 3; ++k)
         {
@@ -161,7 +161,7 @@ static void diceChecks (int rolls)
             one.loadSound (rng.nextInt ((int) library::patches().size())); two.filter = {}; two.filter.category = wants[k % 4]; two.engine.limiterOn = false;
             const double t1 = juce::Time::getMillisecondCounterHiRes(); const bool made = match::make (two, match::of (one), rng, rng.nextFloat()); slowest = juce::jmax (slowest, juce::Time::getMillisecondCounterHiRes() - t1); ok += made; ++n;
             bool u = false, s = false; for (auto& l : layers::read (two.engine).layers) { u = u || l.source->waveRef().startsWith ("cut:"); s = s || (l.source->getBase (LB::pTune) <= -11); }
-            uses += u; if (k % 4 == 0) sub += s; const auto t = play (two.engine, { 40 }, 2.5, 2.6); if (! t.finite || t.peak > 3.0f || t.loud < -42) { ++broken; std::cout << "      " << wants[k % 4] << " from " << one.displayName() << ": peak " << t.peak << " loud " << t.loud << std::endl; } louds.add (juce::String (juce::roundToInt (t.loud)));
+            uses += u; if (k % 4 == 0) sub += s; const auto t = play (two.engine, { 40 }, 2.5, 2.6); if (! t.finite || t.peak > 3.0f || t.loud < -42) { ++broken; std::cout << "      " << wants[k % 4] << " from " << one.kinName() << ": peak " << t.peak << " loud " << t.loud << std::endl; } louds.add (juce::String (juce::roundToInt (t.loud)));
         }
         std::cout << "      made of it: " << uses << " of " << n << ", slowest " << juce::roundToInt (slowest) << " ms, loud " << louds.joinIntoString (" ") << std::endl; juce::ignoreUnused (t0, pads);
         check (ok == n && broken <= n / 20 && uses > n * 6 / 10 && sub * 4 >= n - 3, "Match makes basses, hits, pads and machines out of anything");
@@ -169,7 +169,7 @@ static void diceChecks (int rolls)
         two.locks = { "layer:0" }; const auto was = layersOf (two.engine).toXmlString(); const auto first = layersOf (two.engine).getChild (0).toXmlString();
         match::make (two, match::of (one), rng, 0.5f); const bool held = layersOf (two.engine).getChild (0).toXmlString() == first; two.engine.undo(); check (held && layersOf (two.engine).toXmlString() == was, "Match leaves what is locked, and is one step to undo");
         two.locks = {}; two.filter = {}; const auto size = layers::read (two.engine).layers.size(); check (match::make (two, match::of (two), rng, 0.2f) && layers::read (two.engine).layers.size() == size && ! match::make (two, {}, rng, 0.2f), "with nothing chosen it keeps the shape that is there");
-        match::keep (match::of (one), "Test: kept / one"); const auto k = match::kept(); bool back = false; for (auto& q : k) if (q.startsWith ("Test")) { back = match::ofKept (q).state.toXmlString() == match::of (one).state.toXmlString() || match::cut (match::ofKept (q)).length() > 100; match::forget (q); } check (back && match::ofSound (two.engine, 5).ok(), "a sound can be kept to match later");
+        rig::kin::keep (match::of (one).state, "Test: kept / one"); const auto k = rig::kin::kept(); bool back = false; for (auto& q : k) if (q.startsWith ("Test")) { back = match::ofKept (q).state.toXmlString() == match::of (one).state.toXmlString() || match::cut (match::ofKept (q)).length() > 100; rig::kin::forget (q); } check (back && match::ofSound (two.engine, 5).ok(), "a sound can be kept to match later");
     }
 }
 

@@ -1,12 +1,13 @@
 #pragma once
 
 #include "PluginProcessor.h"   // Rigsmith
+#include "Engine/Kin.h"
 
 namespace ts
 {
 /** Synsmith: up to four layers, each one wave or one modelled object, then effects. Rigsmith's engine underneath
     (splits, modulation, effects, undo) with MIDI in. Its "Sound" parameter picks from the library (Library.h). */
-class SynsmithProcessor : public RigsmithProcessor
+class SynsmithProcessor : public RigsmithProcessor, public rig::kin::Member
 {
 public:
     SynsmithProcessor();
@@ -24,14 +25,12 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     static std::function<juce::AudioProcessorEditor* (SynsmithProcessor&)>& editorFactory();
 
-    /** Every Synsmith open in this program (a song's other ones), oldest first. Message thread. */
-    static std::vector<SynsmithProcessor*> open();
-    const int id;
     /** The track's name, when the host says, and the sound it is on. */
-    juce::String displayName() const;
+    juce::String kinName() const override { return (getTrack().isNotEmpty() ? getTrack() : "Synsmith " + juce::String (kinId)) + ": " + soundName(); }
+    juce::ValueTree kinSound() override;
+    void updateTrackProperties (const TrackProperties& t) override { setTrack (t.name.value_or (juce::String())); }
     /** The sound's name: the shelf's, or what the dice or Match made ("New bass", "Bass from Viva Emptiness"). */
     juce::String soundName() const;
-    void updateTrackProperties (const TrackProperties&) override;
     /** What Match matches: "" nothing yet, "open:<id>", "sound:<patch>", "kept:<name>", or "self": this sound as it was when
         that was chosen (so another go starts from the same place). */
     juce::String matchTo;
@@ -78,7 +77,6 @@ private:
         SynsmithProcessor& owner;
     } soundListener { *this };
     void soundChanged();
-    juce::String track; mutable juce::CriticalSection trackLock;
     bool loading = false;
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
 };

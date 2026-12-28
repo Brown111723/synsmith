@@ -267,9 +267,9 @@ void MatchButton::paint (juce::Graphics& g)
 juce::String MatchButton::target() const
 {
     const auto to = ed.proc.matchTo;
-    if (to.startsWith ("open:") && match::find (to.getTrailingIntValue()) != nullptr) return to;
+    if (to.startsWith ("open:") && rig::kin::find (to.getTrailingIntValue()) != nullptr) return to;
     if (to == "self" && ed.proc.matchSelf.isValid()) return to;
-    if (to.startsWith ("sound:") || (to.startsWith ("kept:") && match::kept().contains (to.substring (5)))) return to;
+    if (to.startsWith ("sound:") || (to.startsWith ("kept:") && rig::kin::kept().contains (to.substring (5)))) return to;
     const auto o = match::others (ed.proc);
     return o.size() == 1 ? "open:" + juce::String (o.front().id) : juce::String();
 }
@@ -287,8 +287,8 @@ void MatchButton::menu (float amount)
     m.addSectionHeader ("Make a sound that belongs with");
     const auto o = match::others (ed.proc);
     for (auto& x : o) item (m, x.name, "open:" + juce::String (x.id));
-    if (o.empty()) m.addItem ("(no other Synsmith is open)", false, false, [] {});
-    const auto k = match::kept();
+    if (o.empty()) m.addItem ("(no other Synsmith or Kitsmith is open)", false, false, [] {});
+    const auto k = rig::kin::kept();
     if (! k.isEmpty()) { m.addSeparator(); for (auto& n : k) item (m, n, "kept:" + n); }
     m.addSeparator();
     if (ed.proc.matchSelf.isValid()) item (m, ed.matchName ("self") + " (as it was)", "self");
@@ -298,7 +298,7 @@ void MatchButton::menu (float amount)
     m.addSubMenu ("A sound from the library", lib);
     m.addSeparator();
     m.addItem ("Keep this sound, to match later", [s] { if (s != nullptr) s->ed.keepForMatching(); });
-    if (! k.isEmpty()) { juce::PopupMenu q; for (auto& n : k) q.addItem (n, [n] { match::forget (n); }); m.addSubMenu ("Forget a kept sound", q); }
+    if (! k.isEmpty()) { juce::PopupMenu q; for (auto& n : k) q.addItem (n, [n] { rig::kin::forget (n); }); m.addSubMenu ("Forget a kept sound", q); }
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (220));
 }
 juce::String MatchButton::getTooltip()

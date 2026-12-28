@@ -189,7 +189,7 @@ void SynsmithEditor::rollAll (float amount) { if (isLocked ("all")) return; juce
 juce::String SynsmithEditor::matchName (const juce::String& to) const
 {
     if (to == "self") return proc.matchSelf.getProperty ("name").toString();
-    if (to.startsWith ("open:")) { if (auto* o = match::find (to.getTrailingIntValue())) return o->displayName(); return {}; }
+    if (to.startsWith ("open:")) { if (auto* o = rig::kin::find (to.getTrailingIntValue())) return o->kinName(); return {}; }
     if (to.startsWith ("sound:")) return library::names()[to.getTrailingIntValue()];
     return to.fromFirstOccurrenceOf (":", false, false);
 }
@@ -197,7 +197,7 @@ void SynsmithEditor::matchWith (const juce::String& to, float amount)
 {
     match::Source s;
     if (to == "self") s = { matchName (to), proc.matchSelf };
-    else if (to.startsWith ("open:")) { if (auto* o = match::find (to.getTrailingIntValue())) s = match::of (*o); }
+    else if (to.startsWith ("open:")) { if (auto* o = rig::kin::find (to.getTrailingIntValue())) s = match::of (*o); }
     else if (to.startsWith ("sound:")) s = match::ofSound (engine(), to.getTrailingIntValue());
     else s = match::ofKept (to.fromFirstOccurrenceOf (":", false, false));
     juce::Random r; closeShelf();
@@ -209,7 +209,7 @@ void SynsmithEditor::keepForMatching()
     auto* w = new juce::AlertWindow ("Keep this sound", "Any Synsmith can match it, in any project.", juce::MessageBoxIconType::NoIcon, this);
     w->addTextEditor ("name", proc.soundName()); w->addButton ("Keep", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     juce::Component::SafePointer<SynsmithEditor> s (this);
-    w->enterModalState (true, juce::ModalCallbackFunction::create ([w, s] (int k) { if (k == 1 && s != nullptr) match::keep (match::of (s->proc), w->getTextEditorContents ("name")); }), true);
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([w, s] (int k) { if (k == 1 && s != nullptr) rig::kin::keep (match::of (s->proc).state, w->getTextEditorContents ("name")); }), true);
 }
 void SynsmithEditor::load (int i) { closeShelf(); proc.loadSound (i); rebuild(); }
 void SynsmithEditor::step (int d)

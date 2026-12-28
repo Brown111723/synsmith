@@ -69,7 +69,8 @@ middle, makes a new sound of that kind, with its own number of layers and their 
 
 **Match** makes a sound that belongs with another one. Put a pad on one track, open Synsmith on the next, choose Bass in
 Browse and press Match: a wave is cut out of the pad and played by the bass, with the pad's materials, dirt, room and
-speeds, and a plain low layer under it. It matches any other Synsmith open in the same program, this sound itself, any
+speeds, and a plain low layer under it. It matches any other Synsmith or Kitsmith open in the same program
+(in Tracksmith, by its track's name), this sound itself, any
 sound in the library, or one you kept earlier. Left to right, again, is close to distant.
 
 ## Building

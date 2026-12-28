@@ -12,22 +12,17 @@ namespace match
     speeds it moves at. It is only text and numbers, so it can be kept. */
 struct Source { juce::String name; juce::ValueTree state; bool ok() const { return state.isValid(); } };
 Source of (SynsmithProcessor&);
+/** Another of the family (a Kitsmith, say). */
+Source of (rig::kin::Member&);
 Source ofSound (rig::Engine&, int patch);
-/** Kept for later, or for a host that keeps its plug-ins apart: every project sees them. */
-juce::StringArray kept();
-Source ofKept (const juce::String& name);
-bool keep (const Source&, const juce::String& name);
-void forget (const juce::String& name);
+inline Source ofKept (const juce::String& name) { return { name, rig::kin::ofKept (name) }; }
 
-/** The other Synsmiths open now, as "Track name: Sound". Message thread. */
+/** The other instruments open now that can be matched, as "Track name: Sound". Message thread. */
 struct Other { int id; juce::String name; };
 std::vector<Other> others (const SynsmithProcessor&);
-SynsmithProcessor* find (int id);
 
-/** Some moments of a sound, before its effects, as the strengths of its harmonics over its lowest layer's note. */
-std::vector<std::vector<float>> moments (const Source&, int howMany = 24, int harmonics = 128);
-/** The same as a wave a layer can load ("" if there is nothing to hear). */
-juce::String cut (const Source&);
+/** The sound as a wave a layer can load. */
+inline juce::String cut (const Source& s) { return rig::kin::cut (s.state, s.name); }
 
 /** Makes it, as one undo step. amount: 0 as close as the job allows, 1 a distant cousin. Locked parts stay. */
 bool make (SynsmithProcessor&, const Source&, juce::Random&, float amount);

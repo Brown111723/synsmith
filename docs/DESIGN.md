@@ -43,12 +43,10 @@ Rigsmith provides the engine (chains, splits, undo, effects, modulation). Three 
 - `SynsmithMatch.*`: the other sound is rendered layer by layer, before its effects and with no rhythm; 24 moments of it
   become harmonic strengths over its lowest note, and those a wave written into the project itself (`LayerBlock::cutRef`,
   about 4 KB). Then `breed` for the job, and the wave, materials, dirt, room, tape and path times go in.
-- Synsmiths find each other through `SynsmithProcessor::open()`: the same program only. A host that keeps plug-ins apart
+- The instruments find each other through `rig::kin` (Rigsmith, `Engine/Kin.h`): a `Member` has a name, its track and its
+  sound as a tree, the same for a Synsmith and a Kitsmith. The same program only. A host that keeps plug-ins apart
   needs a kept sound (`Kept/*.xml` in the settings folder).
 
 ## Next (agreed, not built yet)
 
-- Kitsmith: modelled pads, and Synsmith's look, browser, mixer and dice.
-- Tracksmith: the new versions of all three, connected. Claude offers three options for a new sound: near the closest
-  sound on the shelf, a blend, and something new; and can match one track's sound to another's, notes and mix included.
 - Rigsmith: Match, and live reactions (the kick ducks the pad, a guitar rings a modelled plate).
