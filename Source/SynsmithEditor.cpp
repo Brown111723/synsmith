@@ -139,6 +139,9 @@ SynsmithEditor::SynsmithEditor (SynsmithProcessor& p) : AudioProcessorEditor (p)
     };
     helpBtn.lit = wave; helpBtn.on = SynsmithProcessor::tipsOn(); helpBtn.setTooltip ("Help like this when the mouse rests on something: on or off"); helpBtn.onClick = [this] { SynsmithProcessor::setTips (! SynsmithProcessor::tipsOn()); helpBtn.on = SynsmithProcessor::tipsOn(); helpBtn.repaint(); };
     everything = std::make_unique<Tools> (*this, "all"); content.addAndMakeVisible (*everything); content.addAndMakeVisible (matcher);
+    content.addChildComponent (bestOf); bestOf.setTopLeftPosition (W - 10 - ui::BestOf::W, 50);
+    bestOf.start = [this] (float a) { bestOf.job = syndice::jobOf (proc); return syndice::contest (proc, a); };
+    bestOf.use = [this] (const rig::judge::Entry& e) { closeShelf(); syndice::put (proc, e); rebuild(); }; bestOf.hear = [this] { proc.tryOut (syndice::keysFor (proc), bestOf.job == rig::judge::Job::Hit ? 1.5 : 4.0); };
     strip = std::make_unique<Strip> (*this); content.addAndMakeVisible (*strip);
     pages[Browse] = makeBrowsePage (*this); pages[Play] = makePlayPage (*this); pages[Sound] = makeSoundPage (*this); pages[Modulation] = makeModulationPage (*this); pages[Effects] = makeEffectsPage (*this);
     for (auto& pg : pages) content.addChildComponent (*pg);
@@ -201,7 +204,11 @@ void SynsmithEditor::useSample (int i, const juce::String& path)
     changed(); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SynsmithEditor> (this)] { if (safe != nullptr) safe->rebuild(); });
 }
 void SynsmithEditor::roll (const juce::String& key, float amount) { if (key == "all") { rollAll (amount); return; } juce::Random r; closeShelf(); syndice::roll (proc, key, r, amount); if (signature() != sig) rebuild(); repaint(); content.repaint(); }
-void SynsmithEditor::rollAll (float amount) { if (isLocked ("all")) return; juce::Random r; closeShelf(); syndice::rollAll (proc, r, amount); rebuild(); }
+void SynsmithEditor::rollAll (float amount) { if (isLocked ("all")) return; juce::Random r; closeShelf();
+    // from the middle on it is a new sound: many are made, and the best few offered
+    if (amount >= 0.45f && ui::BestOf::wanted()) { bestOf.go (amount); return; }
+    syndice::rollAll (proc, r, amount); rebuild();
+}
 juce::String SynsmithEditor::matchName (const juce::String& to) const
 {
     if (to == "self") return proc.matchSelf.getProperty ("name").toString();
@@ -311,7 +318,7 @@ public:
         follow.onClick = [this] { ed.proc.diceFollowsFilter = ! ed.proc.diceFollowsFilter; refill(); }; follow.setTooltip ("On: every dice takes its parts from the sounds shown here, and the big one makes a new sound of this kind"); addAndMakeVisible (follow);
         clear.onClick = [this] { ed.proc.filter = {}; search.setText ({}, false); refill(); }; addAndMakeVisible (clear);
         blank.onClick = [this] { ed.load (library::initSound()); ed.showPage (SynsmithEditor::Sound); }; blank.setTooltip ("A plain saw wave with everything else at nothing"); addAndMakeVisible (blank);
-        star.onClick = [this] { const juce::String n (ed.proc.sound->getCurrentChoiceName()); SynsmithProcessor::setFavourite (n, ! SynsmithProcessor::favourites().contains (n)); refill(); }; addAndMakeVisible (star);
+        star.onClick = [this] { const juce::String n (ed.proc.sound->getCurrentChoiceName()); const bool on = ! SynsmithProcessor::favourites().contains (n); SynsmithProcessor::setFavourite (n, on); if (on) rig::judge::Taste::get().add (syndice::hear (ed.proc), syndice::jobOf (ed.proc), true, n); refill(); }; addAndMakeVisible (star);
         roll.on = true; roll.lit = wave; roll.setTooltip ("A new sound of this kind. The dice at the top right does the same, or less of it"); roll.onClick = [this] { ed.rollAll (0.75f); }; addAndMakeVisible (roll);
         view.setViewedComponent (&cards, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (8); addAndMakeVisible (view);
         refill();

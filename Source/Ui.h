@@ -2,6 +2,7 @@
 
 #include "Family/Theme.h"
 #include "Family/Panel.h"
+#include "Family/BestOf.h"
 #include "Synsmith.h"
 #include "SynsmithLayers.h"
 #include "Library.h"

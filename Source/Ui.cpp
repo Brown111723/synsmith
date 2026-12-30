@@ -234,6 +234,7 @@ void Tools::paint (juce::Graphics& g)
 }
 void Tools::mouseDown (const juce::MouseEvent& e)
 {
+    if (key == "all" && e.mods.isPopupMenu()) { BestOf::menu (*this); return; }
     if (e.x >= getWidth() / 2) ed.toggleLock (key);
     else if (! ed.isLocked (key)) ed.roll (key, amountAt (e.position.x));
     repaint();

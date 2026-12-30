@@ -15,6 +15,28 @@ SynsmithProcessor::SynsmithProcessor() : RigsmithProcessor (true)
     loadSound (0);
 }
 
+void SynsmithProcessor::tryOut (const std::vector<int>& keys, double seconds)
+{
+    for (size_t i = 0; i < 4; ++i) tryKeys[i] = i < keys.size() ? keys[i] : 0;
+    trySeconds = seconds; tryNow = true;
+}
+void SynsmithProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& m)
+{
+    // (tryLeft: samples until the keys are let go; they were put down at the start of a block)
+    const bool fresh = tryNow.exchange (false);
+    if (fresh || (tryLeft > 0 && (tryLeft -= b.getNumSamples()) <= 0))
+    {
+        for (auto& k : trying) if (k > 0) { m.addEvent (juce::MidiMessage::noteOff (1, k), 0); k = 0; }
+        tryLeft = 0;
+    }
+    if (fresh)
+    {
+        bool song = false; if (auto* h = getPlayHead()) if (const auto at = h->getPosition()) song = at->getIsPlaying();
+        if (! song) { for (size_t i = 0; i < 4; ++i) if ((trying[i] = tryKeys[i].load()) > 0) m.addEvent (juce::MidiMessage::noteOn (1, trying[i], (juce::uint8) 100), 1); tryLeft = (int) (trySeconds.load() * getSampleRate()); }
+    }
+    RigsmithProcessor::processBlock (b, m);
+}
+
 juce::ValueTree SynsmithProcessor::kinSound() { return match::of (*this).state; }
 juce::String SynsmithProcessor::soundName() const { return engine.presetName.isNotEmpty() ? engine.presetName : sound->getCurrentChoiceName(); }
 

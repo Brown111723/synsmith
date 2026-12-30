@@ -59,6 +59,13 @@ A sample plays **Whole**, as a **Loop**, **Stretched** (in time with the song, a
 **Slices**, a hit on every key from C1. **Into a wave** turns a moment of it into a tone you can play. After that it is a layer like
 any other. The dice use them too: choose *Samples* in Browse and at least one layer is yours.
 
+## The dice
+
+From the middle of the big dice on, it makes up to forty sounds, listens to each to one side, leaves out what is squashed, hissy, dull or
+silent, and offers the best three. Like and Not for me teach it what you are after. Right-click the dice for the first one that comes
+instead. Your own sounds go to the jobs they suit: held notes and textures into pads and drones, loops into beats, a drum loop under a pad
+only now and then.
+
 ## The pages
 
 - **Browse** - 399 sounds, and **Init**: one plain saw to start from, by kind and by tag. The dice can follow what you've filtered

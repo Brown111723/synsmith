@@ -2,6 +2,7 @@
 #include <optional>
 #include "DiceParts.h"
 #include "Preview.h"
+#include "Engine/Backstage.h"
 
 namespace ts::syndice
 {
@@ -73,39 +74,75 @@ void settle (L& b, float was)
     }
 }
 
-void levelSound (SynsmithProcessor& p)
+rig::judge::Job jobOf (const SynsmithProcessor& p)
 {
-    const auto v = layers::read (p.engine);
-    float slow = 0;
-    for (int i = 0; i < (int) v.layers.size(); ++i)
-    {
-        if (v.layers[(size_t) i].source == nullptr || p.locks.contains ("layer:" + juce::String (i)) || p.locks.contains ("amp:" + juce::String (i))) return;
-        slow = juce::jmax (slow, v.layers[(size_t) i].source->getBase (L::pAAtk));
-    }
-    const juce::ScopedNoDenormals quick;
+    using J = rig::judge::Job; if (! p.diceFollowsFilter) return J::Any;
+    const auto& k = p.filter.category; auto starts = [&k] (std::initializer_list<const char*> any) { for (auto* x : any) if (k.startsWith (x)) return true; return false; };
+    if (starts ({ "Bass" })) return J::Low; if (starts ({ "Loops", "Rhythmic" }) || p.filter.tags.contains ("rhythmic")) return J::Beat; if (starts ({ "Impacts" })) return J::Hit;
+    if (starts ({ "Dark", "Drones", "Evolving", "Strings" }) || p.filter.tags.contains ("ambient") || p.filter.tags.contains ("still")) return J::Held;
+    return J::Any;
+}
+std::vector<int> keysFor (const SynsmithProcessor& p)
+{
+    const auto& k = p.filter.category; for (auto* x : { "Bass", "Rhythmic", "Impacts", "Loops", "Leads" }) if (k.startsWith (x)) return { 40 };
+    return { 40, 47, 55 };
+}
+
+/** A few seconds of it, played to one side. */
+static juce::AudioBuffer<float> listen (SynsmithProcessor& p)
+{
+    float slow = 0; for (auto& l : layers::read (p.engine).layers) if (l.source != nullptr) slow = juce::jmax (slow, l.source->getBase (L::pAAtk));
+    const juce::ScopedNoDenormals quick; const juce::ScopedValueSetter<bool> hidden (rig::backstage, true);
     rig::Engine e; e.setKeys (true); e.limiterOn = false; e.mods.notesDrive = true; e.prepare (48000.0, 512);
     e.setState (p.engine.getState (false), false);
-    const juce::String kind (p.filter.category);
-    const bool one = kind.startsWith ("Bass") || kind.startsWith ("Rhythmic") || kind.startsWith ("Impacts") || kind.startsWith ("Loops") || kind.startsWith ("Leads");
-    const int blocks = (int) (juce::jlimit (2.5, 4.5, 2.5 + slow * 0.0012) * 48000.0 / 512.0);
-    std::vector<double> power;
+    const int blocks = (int) (juce::jlimit (2.5, 4.5, 2.5 + slow * 0.0012) * 48000.0 / 512.0); const auto keys = keysFor (p);
+    juce::AudioBuffer<float> out (2, blocks * 512), buf (2, 512);
     for (int k = -20; k < blocks; ++k)
     {
-        juce::AudioBuffer<float> buf (2, 512); buf.clear(); juce::MidiBuffer m;
-        if (k == 0) for (int n : one ? std::vector<int> { 40 } : std::vector<int> { 40, 47, 55 }) m.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0);
-        e.process (buf, m);
-        if (k >= 0) { double s = 0; for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) s += 0.5 * buf.getSample (c, i) * buf.getSample (c, i); power.push_back (s / 512); }
+        buf.clear(); juce::MidiBuffer m; if (k == 0) for (int n : keys) m.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0);
+        e.process (buf, m); if (k >= 0) for (int c = 0; c < 2; ++c) out.copyFrom (c, k * 512, buf, c, 0, 512);
     }
-    double best = 0; constexpr size_t win = 47; double sum = 0;       // half a second
+    return out;
+}
+rig::judge::Traits hear (SynsmithProcessor& p) { const auto a = listen (p); return rig::judge::Traits::of (a.getReadPointer (0), a.getReadPointer (1), a.getNumSamples(), 48000.0); }
+
+void levelSound (SynsmithProcessor& p, rig::judge::Traits* heard)
+{
+    const auto v = layers::read (p.engine); bool leave = false;
+    for (int i = 0; i < (int) v.layers.size(); ++i) leave = leave || v.layers[(size_t) i].source == nullptr || p.locks.contains ("layer:" + juce::String (i)) || p.locks.contains ("amp:" + juce::String (i));
+    if (leave) { if (heard != nullptr) *heard = hear (p); return; }
+    const auto a = listen (p); if (heard != nullptr) *heard = rig::judge::Traits::of (a.getReadPointer (0), a.getReadPointer (1), a.getNumSamples(), 48000.0);
+    double best = 0, sum = 0; constexpr int win = 47; std::vector<double> power;       // half a second
+    for (int at = 0; at + 512 <= a.getNumSamples(); at += 512) { double s = 0; for (int c = 0; c < 2; ++c) { const float* x = a.getReadPointer (c, at); for (int i = 0; i < 512; ++i) s += 0.5 * x[i] * x[i]; } power.push_back (s / 512); }
     for (size_t i = 0; i < power.size(); ++i) { sum += power[i]; if (i >= win) sum -= power[i - win]; best = juce::jmax (best, sum / win); }
     if (! std::isfinite (best) || best < 1.0e-9) return;
     float left = juce::jlimit (-24.0f, 14.0f, -17.0f - (float) (10.0 * std::log10 (best)));
+    if (heard != nullptr) heard->v[rig::judge::Traits::Loud] += left;
     // (on the last drive after the layers if there is one: what goes into it changes its sound)
     rig::Block* out = nullptr; int param = -1;
     for (auto* b : v.master) if (b->getCategory() == rig::Category::Drive && ! p.locks.contains ("fx:" + juce::String (b->id)) && ! p.locks.contains ("fxchain")) for (auto* id : { "out", "level" }) if (const int i = b->indexOf (id); i >= 0) { out = b; param = i; break; }
     if (out != nullptr) { const float was = out->getBase (param); out->set (param, was + left); left -= out->getBase (param) - was; out->touched(); }
     if (std::abs (left) > 0.2f) for (auto& l : v.layers) { l.source->set (L::pVLevel, l.source->getBase (L::pVLevel) + left); l.source->touched(); }
 }
+
+std::unique_ptr<rig::judge::Contest> contest (SynsmithProcessor& p, float amount, int howMany, double seconds)
+{
+    // each thread has a Synsmith of its own, which starts every time from what is here
+    struct Here { juce::ValueTree state; juce::StringArray locks; SynsmithProcessor::Filter filter; bool follows; };
+    auto here = std::make_shared<Here>(); here->state = p.engine.getState (false); here->locks = p.locks; here->filter = p.filter; here->follows = p.diceFollowsFilter;
+    SynsmithProcessor::favourites();       // (read before the threads want it)
+    const auto seed = juce::Random::getSystemRandom().nextInt64();
+    return std::make_unique<rig::judge::Contest> ([here, amount, seed]
+    {
+        auto q = std::make_shared<SynsmithProcessor>(); q->locks = here->locks; q->filter = here->filter; q->diceFollowsFilter = here->follows; q->engine.prepare (48000.0, 512);
+        return [q, here, amount, seed] (int index, rig::judge::Entry& e)
+        {
+            juce::Random rng (seed + index * 7919); juce::ValueTree mine; { mine = here->state.createCopy(); }
+            q->engine.setState (mine, false); rollAll (*q, rng, amount, &e.traits); e.state = q->engine.getState (false); e.name = q->engine.presetName; return true;
+        };
+    }, jobOf (p), howMany, seconds);
+}
+void put (SynsmithProcessor& p, const rig::judge::Entry& e) { rig::Engine::UndoGroup group (p.engine); p.engine.setState (e.state.createCopy(), false); p.engine.markDirty(); }
 
 namespace
 {
@@ -167,7 +204,10 @@ bool rollTape (SynsmithProcessor& p, L& b, juce::Random& rng)
     {
         const auto& e = all[(size_t) rng.nextInt ((int) all.size())]; const auto& f = e.facts; float v = 1.2f * rng.nextFloat();
         const bool timed = f.kind == F::Loop || f.kind == F::Pulse;
-        if (beats && timed) v += 1.4f; if (hit && (f.kind == F::Hit || timed)) v += f.kind == F::Hit ? 1.6f : 0.4f; if (air && (f.kind == F::Tone || f.kind == F::Noise)) v += 1.2f; if (! held && f.kind == F::Hit) v += 0.6f;
+        if (beats && timed) v += f.kind == F::Loop ? 1.6f : 1.4f; if (hit && (f.kind == F::Hit || timed)) v += f.kind == F::Hit ? 1.6f : 0.4f; if (! held && f.kind == F::Hit) v += 0.6f;
+        // a held sound is made of things that hold: a drum loop only now and then, a pulse a little oftener
+        if (! beats && ! hit) v += f.kind == F::Tone ? (air || slow ? 1.6f : 1.0f) : f.kind == F::Noise ? (air ? 1.0f : 0.3f) : f.kind == F::Pulse ? (air ? -0.5f : 0.1f) : f.kind == F::Loop ? (air || low ? -1.3f : -0.7f) : 0.0f;
+        if (low && f.root >= 0) v += 0.5f;
         if (low) v += f.bright < 260 ? 0.8f : f.bright > 1200 ? -0.8f : 0.0f;
         if (e.path == b.samplePath() && all.size() > 1) v -= 3;
         // two layers don't play the same recording
@@ -905,11 +945,11 @@ void breed (SynsmithProcessor& p, juce::Random& rng, float amount)
     e.markDirty();
 }
 
-void rollAll (SynsmithProcessor& p, juce::Random& rng, float amount)
+void rollAll (SynsmithProcessor& p, juce::Random& rng, float amount, rig::judge::Traits* heard)
 {
     amount = juce::jlimit (0.0f, 1.0f, amount);
     auto locked = [&p] (const juce::String& k) { return p.locks.contains (k); };
-    if (following (p) && amount >= 0.45f) { rig::Engine::UndoGroup group (p.engine); breed (p, rng, amount); tidyMoves (p, rng); levelSound (p); p.engine.presetName = "New " + oneOf (p); return; }
+    if (following (p) && amount >= 0.45f) { rig::Engine::UndoGroup group (p.engine); breed (p, rng, amount); tidyMoves (p, rng); levelSound (p, heard); p.engine.presetName = "New " + oneOf (p); return; }
     rig::Engine::UndoGroup group (p.engine);
     const auto count = layers::read (p.engine).layers.size();
     for (size_t i = 0; i < count; ++i)
@@ -938,7 +978,8 @@ const juce::String at (":" + juce::String ((int) i));
         sometimes ("mdirt", M::pDirtOn, 0.2f); sometimes ("mfilter", M::pFilterOn, 0.15f); sometimes ("mtape", M::pTapeOn, 0.3f); sometimes ("mglue", M::pGlueOn, 0.35f); sometimes ("mrhythm", M::pRhythm, 0.4f);
         m->set (M::pStop, 0.0f); m->touched();
     }
-    if (amount >= 0.45f) { tidyMoves (p, rng); levelSound (p); p.engine.presetName = "New " + oneOf (p); }
+    if (amount >= 0.45f) { tidyMoves (p, rng); levelSound (p, heard); p.engine.presetName = "New " + oneOf (p); }
+    else if (heard != nullptr) *heard = hear (p);
     p.engine.markDirty();
 }
 } // namespace ts::syndice

@@ -35,7 +35,7 @@ float loudnessOf (const rig::LayerBlock&);
 void settle (rig::LayerBlock&, float loudness);
 /** Brings the whole sound to the loudness the shelf's are at, by playing it to one side (not when a layer is locked: its
     level is its own). */
-void levelSound (SynsmithProcessor&);
+void levelSound (SynsmithProcessor&, rig::judge::Traits* heard = nullptr);
 /** A new sound of the kind the browser is showing: the shape of one of those sounds (its layers, what each is for, its
     rhythms), with parts from others of them, everything pushed a little. Locked parts stay. */
 void breed (SynsmithProcessor&, juce::Random&, float amount);

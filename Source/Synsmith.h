@@ -21,6 +21,10 @@ public:
     void loadSound (int index);
 
     void setStateInformation (const void*, int) override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using RigsmithProcessor::processBlock;
+    /** Holds some keys for a while, so a new sound is heard (not over a song that is playing). */
+    void tryOut (const std::vector<int>& keys, double seconds);
     /** Synsmith's own synth window when the app has installed one, else Rigsmith's rig view. */
     juce::AudioProcessorEditor* createEditor() override;
     static std::function<juce::AudioProcessorEditor* (SynsmithProcessor&)>& editorFactory();
@@ -67,6 +71,7 @@ public:
     static void setTips (bool);
 
 private:
+    std::array<std::atomic<int>, 4> tryKeys {}; std::array<int, 4> trying {}; std::atomic<bool> tryNow { false }; std::atomic<double> trySeconds { 3 }; int tryLeft = 0;
     struct SoundListener : juce::AudioProcessorParameter::Listener
     {
         explicit SoundListener (SynsmithProcessor& k) : owner (k) {}

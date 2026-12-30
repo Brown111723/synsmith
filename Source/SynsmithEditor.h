@@ -80,6 +80,7 @@ private:
     juce::OwnedArray<Tab> tabs;
     std::unique_ptr<ui::Tools> everything;
     ui::MatchButton matcher { *this };
+    ui::BestOf bestOf;
     std::unique_ptr<ui::Shelf> shelf;
     /** Help, when it is on. */
     struct Tips : juce::TooltipWindow { using juce::TooltipWindow::TooltipWindow; juce::String getTipFor (juce::Component& c) override { return SynsmithProcessor::tipsOn() ? juce::TooltipWindow::getTipFor (c) : juce::String(); } } tips { this, 600 };

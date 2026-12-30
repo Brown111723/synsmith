@@ -5,6 +5,7 @@
 #include "../Source/Synsmith.h"
 #include "../Source/SynsmithDice.h"
 #include "../Source/DiceParts.h"
+#include "../Source/Ui.h"
 #include "../Source/SynsmithMatch.h"
 #include "../Source/SynsmithLayers.h"
 #include <chrono>
@@ -88,6 +89,18 @@ static juce::ValueTree layersOf (rig::Engine& e) { juce::ValueTree v ("V"); for 
 static double levelIn (const Take& t, double a, double b) { double s = 0; const int x = (int) (a * 48000), y = juce::jmin ((int) t.l.size(), (int) (b * 48000)); for (int i = x; i < y; ++i) s += t.l[(size_t) i] * t.l[(size_t) i] + t.r[(size_t) i] * t.r[(size_t) i]; return 10 * std::log10 (s / juce::jmax (1, y - x) + 1e-20); }
 
 /** The browser's words, what they ask of the effects, and the user's own sounds. */
+/** Many made on other threads, the best few offered. */
+static void bestChecks()
+{
+    SynsmithProcessor p; p.prepareToPlay (48000.0, 256); p.filter.category = "Dark pads"; if (p.filtered().empty()) p.filter.category = library::categories()[0]; p.locks.add ("layer:0"); const auto kept = layers::read (p.engine).layers[0].source->toState().toXmlString(), was = p.engine.getState (false).toXmlString(); const auto members = rig::kin::all().size();
+    rig::judge::Contest::threads() = 3; const double t0 = juce::Time::getMillisecondCounterHiRes(); auto c = syndice::contest (p, 0.75f, 12, 600.0); size_t most = 0; while (! c->finished()) { most = juce::jmax (most, rig::kin::all().size()); juce::Thread::sleep (5); } rig::judge::Contest::threads() = 0;
+    const auto best = c->best (3); std::cout << "      " << c->made() << " in " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) * 0.001, 1) << " s:"; for (auto& e : best) std::cout << " " << juce::String (e.score, 0); std::cout << " " << ui::BestOf::describe (best).joinIntoString (" / ") << std::endl;
+    check (best.size() == 3 && most == members && p.engine.getState (false).toXmlString() == was, "the dice make many to one side, out of sight, and leave the sound alone meanwhile");
+    bool fine = true; for (auto& e : best) { syndice::put (p, e); const auto t = play (p.engine, { 40, 47, 55 }, 3.0, 4.0); fine = fine && t.finite && t.peak < 2 && t.loud > -40 && layers::read (p.engine).layers[0].source->toState().toXmlString() == kept; } for (int i = 0; i < 3; ++i) p.engine.undo(); check (fine, "each of the best three plays, and what is locked stays"); check (layers::read (p.engine).layers.size() > 0 && p.engine.presetName != best[0].name, "undo goes back to before them");
+    // the ears: squashed, hissy and dull score under what is none of those
+    using T = rig::judge::Traits; auto t = [] (const char* s) { return rig::judge::score (T::read (s), rig::judge::Job::Beat); }; const float good = t ("-10 16 4 9 -3 -5 -13 -18 -30 1 -9"), flat = t ("-10 6 0.1 2 -3 -5 -13 -18 -30 1 -9"), hiss = t ("-10 16 4 9 -9 -9 -9 -6 -3 1 -9"), dull = t ("-10 16 4 9 -1 -14 -40 -70 -80 0.1 -9"); check (good > 75 && flat < good - 20 && hiss < good - 20 && dull < good - 20, "squashed, hissy and dull are heard for what they are");
+    rig::judge::Taste::home() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("taste-test.txt"); auto& taste = rig::judge::Taste::get(); taste.forget(); const auto x = T::read ("-15 12 1 4 -12 -2 -6 -25 -40 0.3 -4"); const float before = taste.lean (x, rig::judge::Job::Held); taste.add (x, rig::judge::Job::Held, true, "x"); const float after = taste.lean (x, rig::judge::Job::Held); taste.add (x, rig::judge::Job::Held, false, "x"); const float against = taste.lean (x, rig::judge::Job::Held); check (after > before + 2 && against < before - 2 && taste.count() == 1, "Like and Not for me lean the dice"); taste.forget();
+}
 static void wordChecks (int rolls)
 {
     using T = rig::NodeType; juce::Random rng (21); juce::StringArray thin; int none = 0;
@@ -261,6 +274,22 @@ int main (int argc, char** argv)
         }
         std::cout << with << " with samples, broken " << broken << ", quiet " << quiet << ", slowest roll " << juce::roundToInt (slowest) << " ms" << std::endl; return broken + quiet;
     }
+    if (args.contains ("--threads")) rig::judge::Contest::threads() = args[args.indexOf ("--threads") + 1].getIntValue();
+    if (args.contains ("--best"))
+    {
+        // --best <folder or -> <out> <how many times> <kind or any> [words...]: the best three of forty each time, and what was left out
+        const int a = args.indexOf ("--best"); rig::SoundFolder::home() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("mine.json"); if (args[a + 1] != "-") { auto& f = rig::SoundFolder::get(); f.choose (juce::File (args[a + 1])); f.wait (600000); }
+        rig::judge::Taste::home() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("taste-test.txt"); const juce::File out (args[a + 2]); out.createDirectory();
+        for (int k = 0; k < args[a + 3].getIntValue(); ++k)
+        {
+            SynsmithProcessor p; p.prepareToPlay (48000.0, 256); if (args[a + 4] != "any") p.filter.category = args[a + 4]; for (int i = a + 5; i < args.size(); ++i) p.filter.tags.add (args[i]);
+            const auto t0 = juce::Time::getMillisecondCounterHiRes(); auto c = syndice::contest (p, 0.75f, 40, 600.0); while (! c->finished()) juce::Thread::sleep (10); const double took = juce::Time::getMillisecondCounterHiRes() - t0;
+            auto every = c->best (100); std::vector<float> sc; for (auto& e : every) sc.push_back (e.score); std::sort (sc.begin(), sc.end()); const auto best = c->best (3); const auto words = ui::BestOf::describe (best);
+            std::cout << every.size() << " made in " << juce::String (took * 0.001, 1) << " s, scores " << juce::String (sc.front(), 0) << " / " << juce::String (sc[sc.size() / 2], 0) << " / " << juce::String (sc.back(), 0) << std::endl; int n = 0;
+            for (auto& e : best) { syndice::put (p, e); juce::StringArray what; for (auto& l : layers::read (p.engine).layers) what.add (l.source->isSample() ? "[" + l.source->sampleName() + ", " + l.source->formatValue (rig::LayerBlock::pSMode, l.source->getBase (rig::LayerBlock::pSMode)) + "]" : l.source->isModel() ? library::objectName (*l.source) : l.source->waveName()); const auto t = play (p.engine, syndice::keysFor (p), 6.0, 7.5); ++n; std::cout << "  " << n << " " << words[n - 1] << ", " << juce::String (e.score, 0) << " (" << e.traits.text() << "): " << what.joinIntoString (" | ") << (t.finite && t.peak < 2 && t.loud > -40 ? "" : "  BROKEN") << std::endl; wav (t, out.getChildFile (juce::String (k + 1) + "-" + juce::String (n) + ".wav")); }
+        }
+        return 0;
+    }
     if (args.contains ("--stats"))
     {
         auto look = [] (SynsmithProcessor& p, double* t) { const auto v = layers::read (p.engine); bool dirt = false, delay = false, move = false, any = false; for (auto& l : v.layers) { ++t[0]; t[1] += ! l.fx.empty(); any = any || ! l.fx.empty(); dirt = dirt || l.source->getBase (rig::LayerBlock::pFDrive) > 1.0f; for (auto* f : l.fx) { dirt = dirt || f->getCategory() == rig::Category::Drive; delay = delay || f->getType() == rig::NodeType::Delay; move = move || f->getType() == rig::NodeType::Motion; } } if (v.section != nullptr) dirt = dirt || v.section->getBase (rig::MasterBlock::pDirtOn) > 0.5f; for (auto* f : v.master) { dirt = dirt || f->getCategory() == rig::Category::Drive; delay = delay || f->getType() == rig::NodeType::Delay; move = move || f->getType() == rig::NodeType::Motion; } ++t[2]; t[3] += any; t[4] += dirt; t[5] += delay; t[6] += move; t[7] += (double) v.master.size(); };
@@ -275,6 +304,7 @@ int main (int argc, char** argv)
             std::cout << juce::roundToInt (a.loud) << " " << juce::roundToInt (b.loud); if (a.loud < -22) for (auto& l : layers::read (p.engine).layers) std::cout << " | " << (l.source->isModel() ? library::objectName (*l.source) : l.source->waveName()) << " lev " << l.source->getBase (rig::LayerBlock::pVLevel) << " atk " << l.source->getBase (rig::LayerBlock::pAAtk) << " alone " << syndice::loudnessOf (*l.source); std::cout << std::endl; }
         return 0;
     }
+    if (args.contains ("--choose")) { bestChecks(); std::cout << good << " passed, " << bad << " failed" << std::endl; return bad; }
     if (args.contains ("--words")) { wordChecks (24); std::cout << good << " passed, " << bad << " failed" << std::endl; return bad; }
     if (args.contains ("--dice")) { diceChecks (args[args.indexOf ("--dice") + 1].getIntValue() > 0 ? args[args.indexOf ("--dice") + 1].getIntValue() : 8); std::cout << good << " passed, " << bad << " failed" << std::endl; return bad; }
     std::cout << all.size() << " sounds" << std::endl;
@@ -468,6 +498,7 @@ int main (int argc, char** argv)
         check (wrong.isEmpty(), juce::String ((int) library::rhythms().size()) + " rhythms on the shelf, each reads back " + wrong.joinIntoString (", "));
     }
     wordChecks (12);
+    bestChecks();
     diceChecks (8);
     std::cout << good << " passed, " << bad << " failed" << std::endl;
     return bad == 0 ? 0 : 1;

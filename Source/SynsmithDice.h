@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Synsmith.h"
+#include "Engine/Judge.h"
 
 namespace ts
 {
@@ -19,7 +20,14 @@ namespace syndice
 rig::LayerBlock* source (rig::Engine&, int layer);
 void roll (SynsmithProcessor&, const juce::String& key, juce::Random&, float amount = 1.0f);
 /** Everything that isn't locked, as one undo step. */
-void rollAll (SynsmithProcessor&, juce::Random&, float amount = 1.0f);
+void rollAll (SynsmithProcessor&, juce::Random&, float amount = 1.0f, rig::judge::Traits* heard = nullptr);
+/** Many rolls of everything, made and listened to on other threads (Judge.h), and one of them put in place (one undo step). */
+std::unique_ptr<rig::judge::Contest> contest (SynsmithProcessor&, float amount, int howMany = 40, double seconds = 6.0);
+void put (SynsmithProcessor&, const rig::judge::Entry&);
+/** What there is to hear in the sound as it is, what it is for, and the keys it is tried with. */
+rig::judge::Traits hear (SynsmithProcessor&);
+rig::judge::Job jobOf (const SynsmithProcessor&);
+std::vector<int> keysFor (const SynsmithProcessor&);
 /** The sounds the dice breed from: the browser's filter's, or all of them. */
 std::vector<int> pool (const SynsmithProcessor&);
 /** What the words chosen in the browser ask of the layers' effects: the word, and that in a sentence. */

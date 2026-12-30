@@ -54,7 +54,9 @@ jobs:
           & $iscc /DAppVersion=${{ steps.version.outputs.version }} installer/Synsmith.iss
 
       # one download per build (the installer), kept 3 days: GitHub's free plan stores 500 MB of artifacts
+      # (a release doesn't use that storage)
       - uses: actions/upload-artifact@v6
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           name: Synsmith-Windows
           path: dist/*.exe
