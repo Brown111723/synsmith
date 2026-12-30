@@ -9,7 +9,7 @@ app.
 
 ## Four layers, each one thing
 
-A sound is up to four layers. Each is one **wave** or one **modelled object**, seen in three columns:
+A sound is up to four layers. Each is one **wave**, one **modelled object** or one **sample** of your own, seen in three columns:
 
 - **Timbre** - a wavetable drawn as a landscape, with the path a note takes across it; or the object itself, with
   where it is struck and where you are listening from
@@ -49,6 +49,16 @@ from five centimetres to fifty metres, and every knob can move while it rings:
 
 Hammer them, pick them, bow them, blow them, or let another layer set them ringing.
 
+## Your own sounds
+
+Choose **Sample** on a layer and point Synsmith at the folder your loops, hits and sounds are in. It listens to each one and
+sorts them: hits, loops, pulses, tones and noise, each with its tempo and its note. Click one to put it on the layer, or drag
+it onto any of them. They stay where they are, on your computer; nothing is copied or sent.
+
+A sample plays **Whole**, as a **Loop**, **Stretched** (in time with the song, at any pitch), as a cloud of **Grains**, or cut into
+**Slices**, a hit on every key from C1. **Into a wave** turns a moment of it into a tone you can play. After that it is a layer like
+any other. The dice use them too: choose *Samples* in Browse and at least one layer is yours.
+
 ## The pages
 
 - **Browse** - 399 sounds, and **Init**: one plain saw to start from, by kind and by tag. The dice can follow what you've filtered
@@ -59,10 +69,12 @@ Hammer them, pick them, bow them, blow them, or let another layer set them ringi
 - **Sound** - the selected layer
 - **Modulation** - three paths you draw (up to ten minutes long), chaos, three LFOs, steps, three envelopes, and what
   your hands do. Drag one over a page's tab and onto any knob there
-- **Effects** - each layer's own chain, then the master chain, in any order
+- **Effects** - every layer's own chain and the master's side by side. Click an effect to open it below; drag them about,
+  from one layer to another too
 
 Every part has a **dice** (roll just that) and a **lock** (no dice touches it). Where you click the dice is how far it
-goes: a nudge at its left edge, anything at its right. A rolled layer comes back as loud as it was.
+goes: a nudge at its left edge, anything at its right. A rolled layer comes back as loud as it was. The words chosen in Browse decide the
+effects as well: *distorted* puts dirt on two layers, *rhythmic* puts Motion on one and an echo on another.
 
 Choose a kind of sound in Browse and the dice follow it: parts come from sounds like that, and the big dice, past its
 middle, makes a new sound of that kind, with its own number of layers and their tuning. Otherwise tuning never rolls.

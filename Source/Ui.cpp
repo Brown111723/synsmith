@@ -586,7 +586,7 @@ int whoHears (SynsmithEditor& ed, const juce::String& ref)
 }
 
 juce::String pretty (const juce::String& n) { return n.replace (" Table", ""); }
-juce::String layerName (const rig::LayerBlock& b) { return b.isModel() ? library::objectName (b) : pretty (b.waveName()); }
+juce::String layerName (const rig::LayerBlock& b) { return b.isModel() ? library::objectName (b) : b.isSample() ? b.sampleName() : pretty (b.waveName()); }
 juce::String nameOf (const rig::Modulator& m)
 {
     switch (m.getKind()) { case rig::ModKind::Env: return "Envelope " + juce::String (m.getNumber()); case rig::ModKind::Seq: return "Steps"; default: return m.getName(); }

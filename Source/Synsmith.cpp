@@ -77,7 +77,7 @@ bool SynsmithProcessor::matches (int patch, const Filter& f)
     if (f.search.isNotEmpty())
         for (auto& word : juce::StringArray::fromTokens (f.search, " ", ""))
             if (word.isNotEmpty() && ! (juce::String (p.name) + " " + p.description + " " + p.category + " " + mine.joinIntoString (" ")).containsIgnoreCase (word)) return false;
-    for (auto& t : f.tags) if (! mine.contains (t)) return false;
+    for (auto& t : f.tags) if (t != "samples" && ! mine.contains (t)) return false;
     return true;
 }
 

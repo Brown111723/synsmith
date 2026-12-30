@@ -6,6 +6,7 @@ set(SYNSMITH_CORE_SOURCES
     ${SYNSMITH_DIR}/Source/SynsmithMatch.cpp
     ${SYNSMITH_DIR}/Source/SynsmithLayers.cpp
     ${SYNSMITH_DIR}/Source/Library.cpp
+    ${SYNSMITH_DIR}/Source/Tags.cpp
     ${SYNSMITH_DIR}/Source/Patches.cpp
     ${SYNSMITH_DIR}/Source/Patches2.cpp
     ${SYNSMITH_DIR}/Source/Patches3.cpp)

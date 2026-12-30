@@ -26,6 +26,12 @@ const juce::StringArray& categories();
 /** Every tag in use, most used first. */
 const juce::StringArray& tags();
 juce::StringArray tagsOf (int patch);
+/** The browser's words, in groups (Genre, Feel, Movement, Texture, Made of). Each stands for the sounds' own tags that mean
+    much the same (Tags.cpp), and tagsOf has them first. "samples" is for the dice: no sound on the shelf is made of any. */
+struct TagGroup { juce::String name; juce::StringArray tags; };
+const std::vector<TagGroup>& tagGroups();
+/** A sound in up to five of those words. */
+juce::String tagLine (int patch);
 
 /** The rig of a patch (its layers always on a split). Problems: anything that doesn't read. */
 std::unique_ptr<rig::Chain> build (rig::Engine&, int index, juce::StringArray* problems = nullptr);

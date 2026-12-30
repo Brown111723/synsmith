@@ -1,8 +1,9 @@
 #include "SynsmithEditor.h"
 #include "UI/EffectPanel.h"
 #include "UI/Inspector.h"
+#include "Engine/Motion.h"
 
-// The effects page: every effect there is, the layer's own chain, the master chain.
+// The effects page: every layer's chain and the master's side by side, the one you are on open below, every effect there is.
 namespace ts::ui
 {
 namespace
@@ -44,7 +45,7 @@ void addFxItems (juce::PopupMenu& m, const std::function<void (rig::NodeType)>& 
 }
 
 /** Every effect by group, with a search: drag one onto a chain (between effects: add it; onto one: replace it),
-    or double-click to add it to the layer's chain. */
+    or double-click to add it beside the one that is open. */
 class FxBrowser : public juce::Component, public juce::TooltipClient
 {
 public:
@@ -156,65 +157,115 @@ public:
     {
         const int i = rowAt (getMouseXYRelative());
         if (i < 0 || rows[(size_t) i].header) return {};
-        return rig::builtInBlurb (rows[(size_t) i].type) + "\nDrag onto a chain (onto an effect: replace it). Double-click: add to the layer.";
+        return rig::builtInBlurb (rows[(size_t) i].type) + "\nDrag onto a chain (onto an effect: replace it). Double-click: add it to the column you are on.";
     }
 };
 }
 
-/** The effects: the selected layer's own chain; the master chain (every
-    layer goes through it); the list of every effect on the right. Drag from the list to add (onto an effect: replace it), drag a panel's title to
-    reorder or move it between the chains, right-click a panel for replace / bypass / dice / move / remove. */
+/** A small picture of what an effect does, from its own knobs: 0..1 up, x 0..1 across. */
+float shapeOf (const rig::Block& b, float x)
+{
+    using T = rig::NodeType; const auto t = b.getType(); const float turn = juce::MathConstants<float>::twoPi;
+    auto knob = [&b] (std::initializer_list<const char*> ids, float other) { for (auto* id : ids) if (const int i = b.indexOf (id); i >= 0) return b.getSpecs()[(size_t) i].toProportion (b.getBase (i)); return other; };
+    if (auto* m = dynamic_cast<const rig::MotionBlock*> (&b))
+    {
+        const int n = m->stepCount(); const float at = x * (float) n, u = at - std::floor (at); const auto* lv = m->patternSteps();
+        return 0.08f + 0.86f * lv[juce::jlimit (0, 15, (int) at)] * (1.0f - 0.65f * u);
+    }
+    if (t == T::Delay) { const float fb = 0.35f + 0.5f * knob ({ "feedback", "repeats" }, 0.5f), at = x * 7.0f, u = at - std::floor (at); return u < 0.14f ? 0.94f * std::pow (fb, std::floor (at) * 0.6f) : 0.05f; }
+    if (t == T::Reverb || t == T::Cloud) { const float len = 0.15f + knob ({ "decay", "size", "time" }, 0.5f); const float e = x < 0.05f ? x * 20.0f : std::exp (-(x - 0.05f) * 1.7f / len); return t == T::Reverb ? 0.05f + 0.88f * e : 0.1f + 0.8f * std::abs (std::sin (x * 37.0f) * std::sin (x * 11.0f + 1.0f)); }
+    if (t == T::Object) { float v = 0; int i = 0; for (float c : { 0.1f, 0.26f, 0.43f, 0.6f, 0.82f }) v = juce::jmax (v, std::exp (-std::pow ((x - c) * 60.0f, 2.0f)) * (1.0f - 0.16f * (float) i++)); return 0.06f + 0.88f * v; }
+    if (b.getCategory() == rig::Category::Drive)
+    {
+        const float d = 1.0f + 7.0f * knob ({ "drive", "gain", "fuzz", "amount", "crush" }, 0.5f), y = std::sin (x * turn * 2.0f);
+        if (t == T::Crusher) { const float q = 5.0f - 3.0f * (d - 1.0f) / 7.0f; return 0.5f + 0.42f * std::round (y * q) / q; }
+        if (t == T::Punish) return 0.5f + 0.42f * std::sin (d * 0.45f * y);
+        return 0.5f + 0.42f * std::tanh (d * y) / std::tanh (d);
+    }
+    if (b.getCategory() == rig::Category::Modulation) { const float r = 1.0f + 4.0f * knob ({ "rate", "speed" }, 0.3f), d = 0.15f + 0.3f * knob ({ "depth", "intensity" }, 0.6f); return 0.5f + d * std::sin (x * turn * r) + (t == T::Tremolo ? 0.0f : 0.08f * std::sin (x * turn * r * 2.3f)); }
+    if (b.getVisual() == rig::Visual::Response) return juce::jlimit (0.04f, 0.96f, 0.5f + b.responseDb (20.0 * std::pow (1000.0, (double) x)) / 40.0f);
+    const float k = 0.75f - 0.45f * knob ({ "ratio", "amount", "squeeze" }, 0.5f); return x < 0.5f ? 0.08f + x * 1.2f : 0.68f + (x - 0.5f) * k;
+}
+
+/** The effects: a column for each layer and one for the whole sound, side by side, each effect a tile; the one you click
+    is open below. Drag from the list to add (onto a tile: replace it), drag a tile to reorder it or take it to another
+    column, right-click one for replace / bypass / dice / move / remove. */
 class FxPage : public Page
 {
 public:
-    explicit FxPage (SynsmithEditor& e) : Page (e), layerCol (*this, false), masterCol (*this, true)
+    static constexpr int numColumns = layers::maxLayers + 1, masterAt = layers::maxLayers;
+    explicit FxPage (SynsmithEditor& e) : Page (e)
     {
-        browser.onAdd = [this] (rig::NodeType t) { addTo (false, t, -1); };
+        browser.onAdd = [this] (rig::NodeType t) { addTo (chosen(), t, -1); };
         addAndMakeVisible (browser);
-        addAndMakeVisible (layerCol);
-        addAndMakeVisible (masterCol);
+        for (int i = 0; i < numColumns; ++i) addAndMakeVisible (columns.add (new Column (*this, i)));
     }
+
+    struct Column;
+    struct Tile : juce::Component, juce::SettableTooltipClient
+    {
+        Tile (Column& c, rig::Block& b) : column (c), block (b), id (b.id) { setMouseCursor (juce::MouseCursor::PointingHandCursor); setTooltip (rig::builtInBlurb (b.getType()) + "\nClick to open it below. Drag it to reorder, or to another column. Right-click for more"); }
+        Column& column; rig::Block& block; const juce::String id;
+        juce::Rectangle<float> light() const { return juce::Rectangle<float> (22, 22).withCentre ({ 15.0f, 15.0f }); }
+        void paint (juce::Graphics& g) override
+        {
+            const auto r = getLocalBounds().toFloat(); const bool open = column.owner.open == id, off = block.bypassed.load(); const auto c = rig::categoryColour (block.getCategory());
+            card (g, r, 8, open ? juce::Colour (0xff28303B) : isMouseOver() ? col::raised : well); if (open) { g.setColour (c); g.drawRoundedRectangle (r.reduced (0.75f), 8, 1.5f); }
+            const auto l = juce::Rectangle<float> (8, 8).withCentre (light().getCentre()); g.setColour (off ? soft : c); if (off) g.drawEllipse (l, 1.4f); else g.fillEllipse (l);
+            auto top = r.reduced (0, 5).removeFromTop (20).withTrimmedLeft (27).withTrimmedRight (10); const auto n = rig::builtInShortName (block.getType());
+            label (g, n, top, 12.5f, true, off ? soft : col::bright);
+            if (const bool lk = column.owner.ed.isLocked ("fx:" + id); lk) label (g, "Locked", top, 11, false, col::warn, juce::Justification::centredRight);
+            else { top.removeFromLeft (widthOf (n, 12.5f, true) + 8); if (top.getWidth() > 26) label (g, off ? "Off" : detail(), top, 11, false, soft, juce::Justification::centredRight); }
+            const auto pic = r.reduced (11, 0).withTrimmedTop (27).withTrimmedBottom (8); if (pic.getHeight() < 8) return;
+            juce::Path p; for (int i = 0; i <= 120; ++i) { const float x = (float) i / 120.0f; const juce::Point<float> q (pic.getX() + pic.getWidth() * x, pic.getBottom() - pic.getHeight() * juce::jlimit (0.0f, 1.0f, shapeOf (block, x))); if (i == 0) p.startNewSubPath (q); else p.lineTo (q); }
+            g.setColour (c.withAlpha (off ? 0.3f : 0.95f)); g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved));
+        }
+        juce::String detail() const { auto d = block.getDetail(); if (d.isEmpty() || d.length() > 20) { const auto k = block.cardParams(); d = k.empty() ? juce::String() : block.formatValue (k[0], block.getBase (k[0])); } return d; }
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); } void mouseExit (const juce::MouseEvent&) override { repaint(); }
+        void mouseDown (const juce::MouseEvent& e) override { if (e.mods.isPopupMenu()) column.owner.panelMenu (block, column.index); }
+        void mouseUp (const juce::MouseEvent& e) override
+        {
+            if (e.mods.isPopupMenu() || e.mouseWasDraggedSinceMouseDown()) return;
+            if (light().contains (e.position)) { column.owner.ed.engine().checkpoint(); block.bypassed = ! block.bypassed.load(); column.owner.ed.changed(); repaint(); return; }
+            column.owner.show (id);
+        }
+        void mouseDrag (const juce::MouseEvent& e) override { if (e.getDistanceFromDragStart() > 5 && ! e.mods.isPopupMenu()) if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor (this); c != nullptr && ! c->isDragAndDropActive()) c->startDragging ("ksfx:" + id, this); }
+    };
 
     struct Column : juce::Component, juce::DragAndDropTarget
     {
-        Column (FxPage& o, bool m) : owner (o), master (m), tools (o.ed, m ? "fxchain" : "fxchain:0")
+        Column (FxPage& o, int i) : owner (o), index (i), master (i == masterAt), tools (o.ed, master ? juce::String ("fxchain") : "fxchain:" + juce::String (i))
         {
+            addBtn.quiet = true;
             addBtn.onClick = [this]
             {
                 juce::PopupMenu menu;
-                addFxItems (menu, [safe = juce::Component::SafePointer<Column> (this)] (rig::NodeType t) { if (safe != nullptr) safe->owner.addTo (safe->master, t, -1); });
+                addFxItems (menu, [safe = juce::Component::SafePointer<Column> (this)] (rig::NodeType t) { if (safe != nullptr) safe->owner.addTo (safe->index, t, -1); });
                 menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addBtn));
             };
-            addBtn.setTooltip ("Add an effect at the end of this chain (or drag one from the list)");
-            addAndMakeVisible (addBtn);
-            addAndMakeVisible (tools);
-            view.setViewedComponent (&inner, false);
-            view.setScrollBarsShown (true, false);
-            addAndMakeVisible (view);
+            addBtn.setTooltip ("Add an effect at the end (or drag one from the list below)");
+            view.setViewedComponent (&inner, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (7);
+            inner.addAndMakeVisible (addBtn); addAndMakeVisible (tools); addAndMakeVisible (view);
         }
         FxPage& owner;
-        const bool master;
+        const int index; const bool master;
         Tools tools;
-        Press addBtn { "Add" };
+        Press addBtn { "Add an effect" };
         juce::Viewport view;
         juce::Component inner;
-        juce::OwnedArray<rig::EffectPanel> panels;
-        juce::String title, sub;
+        juce::OwnedArray<Tile> tiles;
+        juce::String title; juce::Colour colour;
+        bool there = false;
         int dropAt = -1, replaceAt = -1;
 
-        bool isInterestedInDragSource (const SourceDetails& d) override
-        {
-            const auto s = d.description.toString();
-            return s.startsWith ("ksfx:") || s.startsWith ("ksnew:");
-        }
+        bool isInterestedInDragSource (const SourceDetails& d) override { const auto s = d.description.toString(); return there && (s.startsWith ("ksfx:") || s.startsWith ("ksnew:")); }
         void itemDragMove (const SourceDetails& d) override
         {
-            const auto p = inner.getLocalPoint (this, d.localPosition);
-            const bool isNew = d.description.toString().startsWith ("ksnew:");
-            int at = panels.size(), rep = -1;
-            for (int i = 0; i < panels.size(); ++i)
+            const auto p = inner.getLocalPoint (this, d.localPosition); const bool isNew = d.description.toString().startsWith ("ksnew:");
+            int at = tiles.size(), rep = -1;
+            for (int i = 0; i < tiles.size(); ++i)
             {
-                const auto b = panels[i]->getBounds();
+                const auto b = tiles[i]->getBounds();
                 if (isNew && p.y > b.getY() + b.getHeight() / 4 && p.y < b.getBottom() - b.getHeight() / 4) { rep = i; at = -1; break; }
                 if (p.y < b.getCentreY()) { at = i; break; }
             }
@@ -223,104 +274,73 @@ public:
         void itemDragExit (const SourceDetails&) override { dropAt = replaceAt = -1; repaint(); }
         void itemDropped (const SourceDetails& d) override
         {
-            const auto s = d.description.toString();
-            const int at = dropAt, rep = replaceAt;
-            dropAt = replaceAt = -1;
-            repaint();
+            const auto s = d.description.toString(); const int at = dropAt, rep = replaceAt;
+            dropAt = replaceAt = -1; repaint();
             if (s.startsWith ("ksnew:"))
             {
                 const auto t = rig::nodeTypeFromString (s.fromFirstOccurrenceOf ("ksnew:", false, false));
-                if (rep >= 0 && rep < panels.size()) owner.replaceWith (panels[rep]->getBlock().id, t);
-                else owner.addTo (master, t, at);
+                if (rep >= 0 && rep < tiles.size()) owner.replaceWith (tiles[rep]->id, t); else owner.addTo (index, t, at);
             }
-            else owner.moveTo (s.fromFirstOccurrenceOf ("ksfx:", false, false), master, at);
+            else owner.moveTo (s.fromFirstOccurrenceOf ("ksfx:", false, false), index, at);
         }
         void paint (juce::Graphics& g) override
         {
-            ui::card (g, getLocalBounds().toFloat()); label (g, title, getLocalBounds().toFloat().reduced (14, 8).removeFromTop (22), 14, true, master ? col::bright : of (owner.ed.layer()));
-            g.setColour (soft);
-            g.setFont (Fonts::ui (12.0f));
-            g.drawText (sub, getLocalBounds().reduced (14, 8).removeFromTop (22).withTrimmedLeft (juce::GlyphArrangement::getStringWidthInt (Fonts::ui (14.0f, true), title) + 10).withTrimmedRight (140),
-                        juce::Justification::centredLeft);
-            if (panels.isEmpty())
-            {
-                g.setColour (col::muted);
-                g.setFont (Fonts::ui (12.5f));
-                g.drawFittedText (master ? "No master effects.\nDrag one here from the list: every layer goes through it."
-                                         : "This layer has no effects of its own.\nDrag one here from the list (or roll the chain's dice).",
-                                  view.getBounds().reduced (20), juce::Justification::centred, 3);
-            }
+            const auto r = getLocalBounds().toFloat();
+            if (! there) { const float dashes[] { 5, 5 }; juce::Path p, d; p.addRoundedRectangle (r.reduced (1), 10); juce::PathStrokeType (1.0f).createDashedStroke (d, p, dashes, 2); g.setColour (col::line2); g.fillPath (d); label (g, "No layer " + juce::String (index + 1), r, 12, false, soft, juce::Justification::centred); return; }
+            card (g, r); if (! master && index == owner.layerIndex()) { g.setColour (colour.withAlpha (0.55f)); g.drawRoundedRectangle (r.reduced (0.5f), 10, 1.0f); }
+            g.setColour (colour); g.fillEllipse (13, 18, 8, 8);
+            label (g, title, { 28, 11, r.getWidth() - 96, 22 }, 13, true, col::bright);
         }
         void paintOverChildren (juce::Graphics& g) override
         {
-            if (replaceAt >= 0 && replaceAt < panels.size())
+            if (replaceAt >= 0 && replaceAt < tiles.size())
             {
-                auto r = getLocalArea (&inner, panels[replaceAt]->getBounds()).toFloat().getIntersection (view.getBounds().toFloat());
-                g.setColour (wave.withAlpha (0.16f));
-                g.fillRoundedRectangle (r, 6.0f);
-                g.setColour (wave);
-                g.drawRoundedRectangle (r.reduced (1.0f), 6.0f, 2.0f);
-                g.setFont (Fonts::ui (13.0f, true));
-                g.drawText ("REPLACE", r, juce::Justification::centred);
+                const auto r = getLocalArea (&inner, tiles[replaceAt]->getBounds()).toFloat();
+                g.setColour (wave.withAlpha (0.2f)); g.fillRoundedRectangle (r, 8); g.setColour (wave); g.drawRoundedRectangle (r.reduced (1), 8, 2); label (g, "Replace", r, 12, true, col::bright, juce::Justification::centred);
             }
             else if (dropAt >= 0)
             {
-                int y = view.getY() + 2;
-                if (dropAt < panels.size()) y = getLocalArea (&inner, panels[dropAt]->getBounds()).getY() - 4;
-                else if (! panels.isEmpty()) y = getLocalArea (&inner, panels.getLast()->getBounds()).getBottom() + 4;
-                y = juce::jlimit (view.getY(), view.getBottom() - 3, y);
-                g.setColour (wave);
-                g.fillRoundedRectangle ((float) view.getX() + 4.0f, (float) y - 1.5f, (float) view.getWidth() - 8.0f, 3.0f, 1.5f);
+                int y = view.getY() + 1;
+                if (dropAt < tiles.size()) y = getLocalArea (&inner, tiles[dropAt]->getBounds()).getY() - 3; else if (! tiles.isEmpty()) y = getLocalArea (&inner, tiles.getLast()->getBounds()).getBottom() + 3;
+                g.setColour (wave); g.fillRoundedRectangle ((float) view.getX(), (float) juce::jlimit (view.getY(), view.getBottom() - 3, y) - 1.5f, (float) view.getWidth(), 3, 1.5f);
             }
         }
-        void resized() override
-        {
-            auto r = getLocalBounds().reduced (8);
-            auto h = r.removeFromTop (24);
-            addBtn.setBounds (h.removeFromRight (64));
-            h.removeFromRight (6);
-            tools.setBounds (h.removeFromRight (52).withSizeKeepingCentre (52, 24));
-            r.removeFromTop (6);
-            view.setBounds (r);
-            layout();
-        }
+        void mouseDown (const juce::MouseEvent&) override { if (there && ! master && index != owner.layerIndex()) owner.ed.selectLayer (index); }
+        void resized() override { tools.setBounds (getWidth() - 62, 8, 54, 28); view.setBounds (8, 42, getWidth() - 16, getHeight() - 50); layout(); }
         void layout()
         {
-            const int gap = 8, w0 = view.getWidth();
-            auto total = [&] (int w) { int t = 0; for (auto* p : panels) t += p->heightFor (w) + gap; return t; };
-            const int w = w0 - (total (w0) > view.getHeight() ? 10 : 0);
-            inner.setSize (w, juce::jmax (view.getHeight(), total (w)));
-            int y = 0;
-            for (auto* p : panels) { const int ph = p->heightFor (w); p->setBounds (0, y, w, ph); y += ph + gap; }
+            const int n = tiles.size(), gap = 6, room = view.getHeight() - 32, h = n == 0 ? 0 : juce::jlimit (48, 68, room / n - gap), total = n * (h + gap) + 32, w = view.getWidth() - (total > view.getHeight() ? 9 : 0);
+            inner.setSize (w, juce::jmax (view.getHeight(), total)); int y = 0;
+            for (auto* t : tiles) { t->setBounds (0, y, w, h); y += h + gap; }
+            addBtn.setBounds (0, y, w, 30);
         }
     };
 
     FxBrowser browser;
-    Column layerCol, masterCol;
-    juce::Rectangle<int> hintR;
+    juce::OwnedArray<Column> columns;
+    std::unique_ptr<rig::EffectPanel> panel;
+    juce::String open;                   // the effect shown below
+    juce::Rectangle<int> below;
 
-    int layerIndex()
+    int layerIndex() const { const int n = ed.layerCount(); return juce::jlimit (0, juce::jmax (0, n - 1), ed.proc.selectedLayer); }
+    /** The column a double-click in the list adds to: the open effect's, else the selected layer's. */
+    int chosen() const { for (auto* c : columns) for (auto* t : c->tiles) if (t->id == open) return c->index; return layerIndex(); }
+    std::vector<rig::Block*> blocksFor (int column)
     {
         const auto v = layers::read (ed.engine());
-        return v.layers.empty() ? 0 : juce::jlimit (0, (int) v.layers.size() - 1, ed.proc.selectedLayer);
+        if (column == masterAt) return v.layers.empty() ? std::vector<rig::Block*>() : v.master;
+        return v.isSplit() && column < (int) v.layers.size() ? v.layers[(size_t) column].fx : std::vector<rig::Block*>();
     }
-    std::vector<rig::Block*> blocksFor (bool master)
-    {
-        const auto v = layers::read (ed.engine());
-        if (v.layers.empty()) return master ? std::vector<rig::Block*>() : std::vector<rig::Block*>();
-        if (master) return v.master;
-        return v.isSplit() ? v.layers[(size_t) layerIndex()].fx : std::vector<rig::Block*>();
-    }
-    /** The chain to put an effect on (the layer's: the patch becomes layers if it isn't). */
-    rig::Chain* chainFor (bool master)
+    /** The chain to put an effect on (a layer's: the patch becomes layers if it isn't). */
+    rig::Chain* chainFor (int column)
     {
         auto& eng = ed.engine();
-        if (master) return &eng.getRoot();
+        if (column == masterAt) return &eng.getRoot();
         if (layers::ensureLayered (eng) == nullptr) return nullptr;
         const auto v = layers::read (eng);
-        return v.layers.empty() ? nullptr : v.layers[(size_t) layerIndex()].chain;
+        return column < (int) v.layers.size() ? v.layers[(size_t) column].chain : nullptr;
     }
-    /** Where in the chain the effect at panel position `at` goes (past the end: after the last effect, or at
+    /** Where in the chain the effect at position `at` goes (past the end: after the last effect, or at
         the chain's end when it has none - never in front of the layer's source). */
     int indexFor (const std::vector<rig::Block*>& list, int at, const rig::Chain& chain)
     {
@@ -329,159 +349,108 @@ public:
         if (! list.empty()) return eng.locate (list.back()->id).index + 1;
         return (int) chain.nodes.size();
     }
+    void later (std::function<void (FxPage&)> f) { juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<FxPage> (this), f] { if (safe != nullptr) f (*safe); }); }
 
-    void addTo (bool master, rig::NodeType t, int at)
+    void addTo (int column, rig::NodeType t, int at)
     {
-        juce::Component::SafePointer<FxPage> safe (this);
-        juce::MessageManager::callAsync ([safe, master, t, at]
+        later ([column, t, at] (FxPage& p)
         {
-            if (safe == nullptr) return;
-            auto& eng = safe->ed.engine();
-            rig::Engine::UndoGroup group (eng);
-            auto* chain = safe->chainFor (master);
-            if (chain == nullptr) return;
-            const int idx = safe->indexFor (safe->blocksFor (master), at, *chain);
-            eng.insert (eng.createNode (t), *chain, idx);
-            eng.markDirty();
-            safe->ed.rebuild();
+            auto& eng = p.ed.engine(); rig::Engine::UndoGroup group (eng);
+            auto* chain = p.chainFor (column); if (chain == nullptr) return;
+            const int idx = p.indexFor (p.blocksFor (column), at, *chain);
+            auto node = eng.createNode (t); p.open = node->id;
+            eng.insert (std::move (node), *chain, idx); eng.markDirty(); p.ed.rebuild();
         });
     }
     void replaceWith (const juce::String& id, rig::NodeType t)
     {
-        juce::Component::SafePointer<FxPage> safe (this);
-        juce::MessageManager::callAsync ([safe, id, t]
-        {
-            if (safe == nullptr) return;
-            auto& eng = safe->ed.engine();
-            eng.checkpoint();
-            eng.replace (id, eng.createNode (t), false);
-            eng.markDirty();
-            safe->ed.rebuild();
-        });
+        later ([id, t] (FxPage& p) { auto& eng = p.ed.engine(); eng.checkpoint(); auto node = eng.createNode (t); p.open = node->id; eng.replace (id, std::move (node), false); eng.markDirty(); p.ed.rebuild(); });
     }
-    void moveTo (const juce::String& id, bool master, int at)
+    void moveTo (const juce::String& id, int column, int at)
     {
-        juce::Component::SafePointer<FxPage> safe (this);
-        juce::MessageManager::callAsync ([safe, id, master, at]
+        later ([id, column, at] (FxPage& p)
         {
-            if (safe == nullptr) return;
-            auto& eng = safe->ed.engine();
-            auto list = safe->blocksFor (master);
-            int from = -1;
+            auto& eng = p.ed.engine(); auto list = p.blocksFor (column); int from = -1;
             for (int i = 0; i < (int) list.size(); ++i) if (juce::String (list[(size_t) i]->id) == id) from = i;
             if (from >= 0 && (at == from || at == from + 1 || (at < 0 && from == (int) list.size() - 1))) return;
             rig::Engine::UndoGroup group (eng);
-            auto* chain = safe->chainFor (master);
-            if (chain == nullptr) return;
-            list = safe->blocksFor (master);
-            eng.move (id, *chain, safe->indexFor (list, at, *chain));
-            eng.markDirty();
-            safe->ed.rebuild();
+            auto* chain = p.chainFor (column); if (chain == nullptr) return;
+            list = p.blocksFor (column);
+            eng.move (id, *chain, p.indexFor (list, at, *chain)); eng.markDirty(); p.ed.rebuild();
         });
     }
-    void remove (const juce::String& id)
+    void remove (const juce::String& id) { later ([id] (FxPage& p) { p.ed.engine().checkpoint(); p.ed.engine().remove (id); p.ed.engine().markDirty(); p.ed.rebuild(); }); }
+    void panelMenu (rig::Block& b, int column)
     {
-        juce::Component::SafePointer<FxPage> safe (this);
-        juce::MessageManager::callAsync ([safe, id]
-        {
-            if (safe == nullptr) return;
-            safe->ed.engine().checkpoint();
-            safe->ed.engine().remove (id);
-            safe->ed.engine().markDirty();
-            safe->ed.rebuild();
-        });
-    }
-    void panelMenu (rig::Block& b, bool master)
-    {
-        const juce::String id (b.id);
-        juce::Component::SafePointer<FxPage> safe (this);
-        juce::PopupMenu m, rep;
+        const juce::String id (b.id); juce::Component::SafePointer<FxPage> safe (this); juce::PopupMenu m, rep, to;
         addFxItems (rep, [safe, id] (rig::NodeType t) { if (safe != nullptr) safe->replaceWith (id, t); }, b.getType());
-        m.addSectionHeader (b.getName());
-        m.addSubMenu ("Replace with", rep);
-        m.addItem (b.bypassed.load() ? "Turn on" : "Bypass", [safe, id]
-        {
-            if (safe == nullptr) return;
-            if (auto* blk = dynamic_cast<rig::Block*> (safe->ed.engine().findNode (id)))
-            {
-                safe->ed.engine().checkpoint();
-                blk->bypassed = ! blk->bypassed.load();
-                safe->ed.engine().markDirty();
-                safe->repaint();
-            }
-        });
+        m.addSectionHeader (b.getName()); m.addSubMenu ("Replace with", rep);
+        m.addItem (b.bypassed.load() ? "Turn on" : "Bypass", [safe, id] { if (safe != nullptr) if (auto* blk = dynamic_cast<rig::Block*> (safe->ed.engine().findNode (id))) { safe->ed.engine().checkpoint(); blk->bypassed = ! blk->bypassed.load(); safe->ed.engine().markDirty(); safe->repaint(); } });
         const bool locked = ed.isLocked ("fx:" + id);
         m.addItem ("Roll the dice", ! locked, false, [safe, id] { if (safe != nullptr) safe->ed.roll ("fx:" + id); });
-        m.addItem (locked ? "Unlock (the dice may change it)" : "Lock (the dice leave it alone)", [safe, id] { if (safe != nullptr) safe->ed.toggleLock ("fx:" + id); });
+        m.addItem (locked ? "Unlock (the dice may change it)" : "Lock (the dice leave it alone)", [safe, id] { if (safe != nullptr) { safe->ed.toggleLock ("fx:" + id); safe->repaint(); } });
         m.addItem ("Duplicate", [safe, id] { if (safe == nullptr) return; safe->ed.engine().checkpoint(); safe->ed.engine().duplicate (id); safe->ed.engine().markDirty(); safe->ed.rebuild(); });
-        m.addItem (master ? "Move to layer " + juce::String (layerIndex() + 1) : "Move to master", [safe, id, master] { if (safe != nullptr) safe->moveTo (id, ! master, -1); });
-        m.addSeparator();
+        for (int i = 0; i < numColumns; ++i) if (i != column && columns[i]->there) to.addItem (i == masterAt ? juce::String ("Master") : columns[i]->title, [safe, id, i] { if (safe != nullptr) safe->moveTo (id, i, -1); });
+        m.addSubMenu ("Move to", to); m.addSeparator();
         m.addItem ("Remove", [safe, id] { if (safe != nullptr) safe->remove (id); });
         m.showMenuAsync (juce::PopupMenu::Options());
     }
 
     void forget (rig::Node& n) override
     {
-        for (auto* c : { &layerCol, &masterCol })
-            for (int i = c->panels.size(); --i >= 0;) if (&c->panels[i]->getBlock() == &n) c->panels.remove (i);
+        if (panel != nullptr && &panel->getBlock() == &n) panel.reset();
+        for (auto* c : columns) for (int i = c->tiles.size(); --i >= 0;) if (&c->tiles[i]->block == &n) c->tiles.remove (i);
+    }
+    /** Opens one below. */
+    void show (const juce::String& id)
+    {
+        open = id; panel.reset(); rig::Block* b = nullptr; int column = -1;
+        for (auto* c : columns) for (auto* t : c->tiles) if (t->id == open) { b = &t->block; column = c->index; }
+        if (b == nullptr) { open.clear(); for (int i : { layerIndex(), 0, 1, 2, 3, (int) masterAt }) if (b == nullptr && ! columns[i]->tiles.isEmpty()) { b = &columns[i]->tiles[0]->block; open = b->id; column = i; } }
+        if (b != nullptr)
+        {
+            const juce::String at (b->id); rig::EffectPanel::Host h; h.engine = &ed.engine();
+            h.roll = [this, at] { ed.roll ("fx:" + at); };
+            h.isLocked = [this, at] { return ed.isLocked ("fx:" + at); };
+            h.setLocked = [this, at] (bool) { ed.toggleLock ("fx:" + at); repaint(); };
+            h.beginEdit = [this] { ed.engine().checkpoint(); };
+            h.edited = [this] { ed.engine().markDirty(); repaint(); };
+            h.paramMenu = [this, b] (int param, juce::Component* anchor) { rig::showKnobMenu (ed.engine(), *b, b->id, param, anchor, {}); };
+            h.onRemove = [this, at] { remove (at); };
+            h.panelMenu = [this, b, column] { panelMenu (*b, column); };
+            h.relayout = [this] { resized(); };
+            panel = std::make_unique<rig::EffectPanel> (*b, h, std::make_unique<rig::FxDisplay> (ed.engine(), *b)); addAndMakeVisible (*panel);
+        }
+        resized(); repaint(); for (auto* c : columns) c->repaint();
     }
 
     void build() override
     {
-        const int li = layerIndex();
-        const auto v = layers::read (ed.engine());
-        layerCol.title = "Layer " + juce::String (li + 1);
-        layerCol.sub = v.layers.empty() ? juce::String() : layerName (*v.layers[(size_t) li].source) + "  -  this layer only";
-        layerCol.tools.key = "fxchain:" + juce::String (li);
-        masterCol.title = "Master";
-        masterCol.sub = v.layers.size() > 1 ? "every layer goes through it" : "after the sound";
-        for (auto* c : { &layerCol, &masterCol })
+        const auto v = layers::read (ed.engine()); const int n = (int) v.layers.size();
+        for (auto* c : columns)
         {
-            c->panels.clear();
-            for (auto* b : blocksFor (c->master))
-            {
-                const juce::String id (b->id);
-                const bool master = c->master;
-                rig::EffectPanel::Host h;
-                h.engine = &ed.engine();
-                h.roll = [this, id] { ed.roll ("fx:" + id); };
-                h.isLocked = [this, id] { return ed.isLocked ("fx:" + id); };
-                h.setLocked = [this, id] (bool) { ed.toggleLock ("fx:" + id); };
-                h.beginEdit = [this] { ed.engine().checkpoint(); };
-                h.edited = [this] { ed.engine().markDirty(); };
-                h.paramMenu = [this, b] (int param, juce::Component* anchor) { rig::showKnobMenu (ed.engine(), *b, b->id, param, anchor, {}); };
-                h.onRemove = [this, id] { remove (id); };
-                h.panelMenu = [this, b, master] { panelMenu (*b, master); };
-                h.dragDescription = "ksfx:" + id;
-                h.relayout = [c] { c->layout(); };
-                auto* p = c->panels.add (new rig::EffectPanel (*b, h, std::make_unique<rig::FxDisplay> (ed.engine(), *b)));
-                c->inner.addAndMakeVisible (p);
-            }
-            c->layout();
-            c->repaint();
+            c->tiles.clear(); c->there = c->master || c->index < n; c->view.setVisible (c->there); c->tools.setVisible (c->there);
+            c->title = c->master ? juce::String ("Master") : c->there ? juce::String (c->index + 1) + "  " + layerName (*v.layers[(size_t) c->index].source) : juce::String();
+            c->colour = c->master ? col::bright : c->there ? of (v.layers[(size_t) c->index].source) : soft;
+            if (c->there) for (auto* b : blocksFor (c->index)) c->inner.addAndMakeVisible (c->tiles.add (new Tile (*c, *b)));
+            c->layout(); c->repaint();
         }
-        resized();
+        show (open);
     }
     void resized() override
     {
-        auto r = getLocalBounds().reduced (14, 0).withTrimmedBottom (14);
-        hintR = r.removeFromBottom (22);
-        r.removeFromBottom (4);
-        browser.setBounds (r.removeFromRight (200));
-        r.removeFromRight (10);
-        const int w = (r.getWidth() - 10) / 2;
-        layerCol.setBounds (r.removeFromLeft (w));
-        r.removeFromLeft (10);
-        masterCol.setBounds (r);
+        const int w = (1252 - 4 * 10) / 5; for (auto* c : columns) c->setBounds (14 + c->index * (w + 10), 0, w, 300);
+        below = { 14, 310, 1252, 403 }; browser.setBounds (below.withTrimmedLeft (below.getWidth() - 212));
+        if (panel != nullptr) { auto r = below.withTrimmedRight (222); panel->setBounds (r.withHeight (juce::jmin (r.getHeight(), juce::jmax (r.getHeight(), panel->heightFor (r.getWidth()))))); }
     }
     void paint (juce::Graphics& g) override
     {
-        g.setColour (soft);
-        g.setFont (Fonts::ui (12.0f));
-        g.drawText ("Drag an effect from the list: between effects to add it, onto one to replace it. Drag a title to reorder or move between chains. Right-click an effect for more.",
-                    hintR, juce::Justification::centredLeft);
+        if (panel != nullptr) return;
+        const auto r = below.withTrimmedRight (222).toFloat(); card (g, r);
+        label (g, "No effects yet. Drag one up from the list, or click a column's dice.", r, 13, false, soft, juce::Justification::centred);
     }
-    void tick() override { layerCol.tools.repaint(); masterCol.tools.repaint(); }
+    int ticks = 0;
+    void tick() override { if (++ticks % 6 != 0) return; for (auto* c : columns) { c->tools.repaint(); for (auto* t : c->tiles) t->repaint(); } }
 };
 }
 std::unique_ptr<Page> makeEffectsPage (SynsmithEditor& e) { return std::make_unique<FxPage> (e); }

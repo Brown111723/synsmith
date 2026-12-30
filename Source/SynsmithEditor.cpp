@@ -10,7 +10,7 @@ using L = rig::LayerBlock;
 
 //==============================================================================
 /** The four layers: name, what it is, dice and lock, level, and the range of frequencies it keeps. */
-struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
+struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient, juce::DragAndDropTarget, juce::FileDragAndDropTarget
 {
     explicit Strip (SynsmithEditor& e) : ed (e) { for (int i = 0; i < 4; ++i) { auto* t = tools.add (new Tools (ed, "layer:" + juce::String (i), true)); addChildComponent (t); } }
     SynsmithEditor& ed;
@@ -43,7 +43,7 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
                 if (overLed == i) { g.setColour (of (b).withAlpha (0.28f)); g.fillEllipse (l.expanded (5)); }
                 g.setColour (mute ? soft : quiet ? of (b).withAlpha (0.45f) : c); if (mute) g.drawEllipse (l.reduced (0.75f), 1.5f); else g.fillEllipse (l);
             } top.removeFromLeft (17);
-            const auto name = juce::String (i + 1) + "  " + layerName (*b); label (g, name, top, 13, true, col::bright); top.removeFromLeft (juce::jmin (top.getWidth(), widthOf (name, 13, true) + 8)); if (top.getWidth() > 34) label (g, mute ? "Off" : b->isModel() ? "Model" : "Wave", top, 11, true, c);
+            const auto name = juce::String (i + 1) + "  " + layerName (*b); label (g, name, top, 13, true, col::bright); top.removeFromLeft (juce::jmin (top.getWidth(), widthOf (name, 13, true) + 8)); if (top.getWidth() > 34) label (g, mute ? "Off" : b->isModel() ? "Model" : b->isSample() ? "Sample" : "Wave", top, 11, true, c);
             for (bool s : { false, true }) { const auto q = small (i, s); const bool lit = s ? alone : mute; card (g, q, 5, lit ? (s ? col::warn : juce::Colour (0xffE06C6C)) : chip); label (g, s ? "S" : "M", q, 11, true, lit ? juce::Colour (0xff14161A) : soft, juce::Justification::centred); }
             auto a = bar (i, false); label (g, "Level", { r.getX() + 14, a.getCentreY() - 8, 40, 16 }, 11, false, soft); g.setColour (well); g.fillRoundedRectangle (a, 4);
             // the slider, and over it what the layer is putting out, bright, with its peak held a moment
@@ -58,6 +58,16 @@ struct SynsmithEditor::Strip : juce::Component, juce::TooltipClient
         }
         if (n < 4) { const auto r = slot (n); const float dashes[] { 5, 5 }; juce::Path p, d; p.addRoundedRectangle (r.reduced (1), 10); juce::PathStrokeType (1.2f).createDashedStroke (d, p, dashes, 2); g.setColour (chipOn); g.fillPath (d); label (g, "Add a layer", r, 13, true, soft, juce::Justification::centred); }
     }
+    // a sound dropped on a layer goes on it; on the empty place, it is a layer of its own
+    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("kssample:"); }
+    bool isInterestedInFileDrag (const juce::StringArray& f) override { return f.size() > 0 && juce::File (f[0]).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"); }
+    int dropOn = -1; void over (int i) { if (i != dropOn) { dropOn = i <= ed.layerCount() ? i : -1; repaint(); } }
+    void itemDragMove (const SourceDetails& d) override { over (at (d.localPosition.toFloat())); } void itemDragExit (const SourceDetails&) override { over (-1); }
+    void fileDragMove (const juce::StringArray&, int x, int y) override { over (at ({ (float) x, (float) y })); } void fileDragExit (const juce::StringArray&) override { over (-1); }
+    void itemDropped (const SourceDetails& d) override { drop (d.description.toString().fromFirstOccurrenceOf (":", false, false)); }
+    void filesDropped (const juce::StringArray& f, int x, int y) override { over (at ({ (float) x, (float) y })); drop (f[0]); }
+    void drop (const juce::String& path) { const int i = dropOn; over (-1); if (i < 0) return; juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SynsmithEditor> (&ed), i, path] { if (safe == nullptr) return; int k = i; if (k == safe->layerCount()) { safe->engine().checkpoint(); k = layers::addLayer (safe->engine()); } if (k >= 0) { safe->useSample (k, path); safe->selectLayer (k); } }); }
+    void paintOverChildren (juce::Graphics& g) override { if (dropOn < 0 || dropOn > 3) return; const auto r = slot (dropOn); g.setColour (taped.withAlpha (0.16f)); g.fillRoundedRectangle (r, 10); g.setColour (taped); g.drawRoundedRectangle (r.reduced (1), 10, 2); }
     int at (juce::Point<float> p) const { for (int i = 0; i < 4; ++i) if (slot (i).contains (p)) return i; return -1; }
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -157,7 +167,7 @@ juce::String SynsmithEditor::signature() const
 {
     juce::String s; const auto v = layers::read (proc.engine);
     auto add = [&s] (const rig::Node* n) { s << n->id << ":" << juce::String::toHexString ((juce::pointer_sized_int) n) << ";"; };
-    for (auto& l : v.layers) { add (l.source); s << (l.source->isModel() ? "m" : "w"); for (auto* f : l.fx) add (f); }
+    for (auto& l : v.layers) { add (l.source); s << (l.source->isModel() ? "m" : l.source->isSample() ? "s" : "w"); for (auto* f : l.fx) add (f); }
     for (auto* f : v.master) add (f);
     if (v.section != nullptr) add (v.section);
     for (auto& r : proc.engine.mods.routes) s << r.source << ">" << r.target << "." << r.param << ";";
@@ -184,6 +194,12 @@ void SynsmithEditor::timerCallback()
     pages[page]->tick(); if (strip->isVisible()) strip->repaint();
 }
 
+void SynsmithEditor::useSample (int i, const juce::String& path)
+{
+    auto* b = layer (i); if (b == nullptr) return; juce::String err;
+    engine().checkpoint(); if (! b->useSample (path, err)) { b->touched(); juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Synsmith", err); }
+    changed(); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SynsmithEditor> (this)] { if (safe != nullptr) safe->rebuild(); });
+}
 void SynsmithEditor::roll (const juce::String& key, float amount) { if (key == "all") { rollAll (amount); return; } juce::Random r; closeShelf(); syndice::roll (proc, key, r, amount); if (signature() != sig) rebuild(); repaint(); content.repaint(); }
 void SynsmithEditor::rollAll (float amount) { if (isLocked ("all")) return; juce::Random r; closeShelf(); syndice::rollAll (proc, r, amount); rebuild(); }
 juce::String SynsmithEditor::matchName (const juce::String& to) const
@@ -296,6 +312,7 @@ public:
         clear.onClick = [this] { ed.proc.filter = {}; search.setText ({}, false); refill(); }; addAndMakeVisible (clear);
         blank.onClick = [this] { ed.load (library::initSound()); ed.showPage (SynsmithEditor::Sound); }; blank.setTooltip ("A plain saw wave with everything else at nothing"); addAndMakeVisible (blank);
         star.onClick = [this] { const juce::String n (ed.proc.sound->getCurrentChoiceName()); SynsmithProcessor::setFavourite (n, ! SynsmithProcessor::favourites().contains (n)); refill(); }; addAndMakeVisible (star);
+        roll.on = true; roll.lit = wave; roll.setTooltip ("A new sound of this kind. The dice at the top right does the same, or less of it"); roll.onClick = [this] { ed.rollAll (0.75f); }; addAndMakeVisible (roll);
         view.setViewedComponent (&cards, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (8); addAndMakeVisible (view);
         refill();
     }
@@ -307,7 +324,19 @@ public:
         kind ("All sounds", (int) library::patches().size(), f.category.isEmpty() && ! f.favourites, [this] { ed.proc.filter.category.clear(); ed.proc.filter.favourites = false; });
         kind ("Favourites", SynsmithProcessor::favourites().size(), f.favourites, [this] { ed.proc.filter.favourites = ! ed.proc.filter.favourites; ed.proc.filter.category.clear(); });
         for (auto& c : library::categories()) { int n = 0; for (auto& p : library::patches()) if (c == p.category) ++n; kind (c, n, f.category == c, [this, c] { ed.proc.filter.category = ed.proc.filter.category == c ? juce::String() : c; ed.proc.filter.favourites = false; }); }
-        for (int i = 0; i < juce::jmin (34, library::tags().size()); ++i) { const auto t = library::tags()[i]; auto* p = tagChips.add (new Press (t)); p->on = f.tags.contains (t); p->onClick = [this, t] { auto& g = ed.proc.filter.tags; if (g.contains (t)) g.removeString (t); else g.add (t); later(); }; addAndMakeVisible (p); }
+        const auto was = f; static const juce::Colour lit[] { col::warn, juce::Colour (0xffF07F73), juce::Colour (0xff8FB4FF), taped, juce::Colour (0xffC9A0F0) }; int gi = 0;
+        for (auto& grp : library::tagGroups())
+        {
+            for (auto& t : grp.tags)
+            {
+                auto* p = tagChips.add (new Press (t.substring (0, 1).toUpperCase() + t.substring (1))); p->on = f.tags.contains (t); p->lit = lit[gi % 5]; p->getProperties().set ("group", gi);
+                // (what would leave nothing is dimmed: it can still be asked of the dice)
+                bool any = p->on || t == "samples"; if (! any) { auto g = was; g.tags.add (t); for (int i = 0; i < (int) library::patches().size() && ! any; ++i) any = SynsmithProcessor::matches (i, g); } p->setAlpha (any ? 1.0f : 0.42f);
+                if (t == "samples") p->setTooltip (rig::SoundFolder::get().count() > 0 ? "The dice puts your own sounds in at least one layer" : "The dice can use your own sounds: choose the folder they are in on the Sound page (Sample)"); else if (! any) p->setTooltip ("Nothing on the shelf has all of that. The dice can still try");
+                p->onClick = [this, t] { auto& g = ed.proc.filter.tags; if (g.contains (t)) g.removeString (t); else g.add (t); later(); }; addAndMakeVisible (p);
+            }
+            ++gi;
+        }
         follow.on = ed.proc.diceFollowsFilter; follow.lit = wave; clear.setVisible (! f.isEmpty());
         const bool fav = ed.proc.sound != nullptr && SynsmithProcessor::favourites().contains (ed.proc.sound->getCurrentChoiceName()); star.text = fav ? "A favourite" : "Make a favourite"; star.on = fav; star.lit = col::warn;
         resized(); repaint(); cards.repaint(); if (auto* p = getParentComponent()) p->repaint();
@@ -324,9 +353,9 @@ public:
                 const auto r = at (i); if (! r.toNearestInt().intersects (g.getClipBounds())) continue; const int n = page.shown[(size_t) i]; const auto& p = library::patches()[(size_t) n]; const bool on = page.ed.proc.sound->getIndex() == n;
                 card (g, r, 9, on ? juce::Colour (0xff20262E) : i == hover ? col::raised : col::card); if (on) { g.setColour (wave); g.drawRoundedRectangle (r.reduced (0.75f), 9, 1.5f); }
                 auto q = r.reduced (14, 10); if (SynsmithProcessor::favourites().contains (p.name)) { g.setColour (col::warn); g.fillEllipse (q.getRight() - 7, q.getY() + 5, 7, 7); }
-                label (g, p.name, q.removeFromTop (20), 14, true, col::bright); label (g, page.ed.proc.filter.category.isEmpty() ? juce::String (p.category) : library::tagsOf (n).joinIntoString (", "), q, 12, false, soft);
+                label (g, p.name, q.removeFromTop (20), 14, true, col::bright); label (g, page.ed.proc.filter.category.isEmpty() && page.ed.proc.filter.tags.isEmpty() ? juce::String (p.category) : library::tagLine (n), q, 12, false, soft);
             }
-            if (page.shown.empty()) label (g, "Nothing has all of that. Take a tag off.", getLocalBounds().toFloat().removeFromTop (120), 13, false, soft, juce::Justification::centred);
+            if (page.shown.empty()) label (g, "Nothing has all of that. Take a word off, or roll the dice: it works from what comes nearest.", getLocalBounds().toFloat().removeFromTop (120), 13, false, soft, juce::Justification::centred);
         }
         int hit (juce::Point<float> p) const { for (int i = 0; i < (int) page.shown.size(); ++i) if (at (i).contains (p)) return i; return -1; }
         void mouseMove (const juce::MouseEvent& e) override { const int h = hit (e.position); if (h != hover) { hover = h; repaint(); } } void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
@@ -335,25 +364,32 @@ public:
     };
     void paint (juce::Graphics& g) override
     {
-        card (g, { 14, 12, 236, 800 }); card (g, { 930, 12, 336, 800 });
+        card (g, { 14, 12, 236, 800 }); card (g, { 930, 12, 336, 800 }); card (g, { 264, 56, 652, (float) tagsEnd - 56 });
+        { int k = 0; for (auto& grp : library::tagGroups()) if (k < (int) rowAt.size()) label (g, grp.name, { 278, (float) rowAt[(size_t) k++], 74, 28 }, 12, true, col::bright); }
         const int i = ed.proc.sound != nullptr ? ed.proc.sound->getIndex() : 0; const auto& p = library::patches()[(size_t) i]; const bool made = ed.proc.soundName() != p.name; auto r = juce::Rectangle<float> (930, 12, 336, 800).reduced (20, 20);
         g.setColour (col::bright); g.setFont (Fonts::medium (21)); g.drawFittedText (made ? ed.proc.soundName() : juce::String (p.name), r.removeFromTop (30).toNearestInt(), juce::Justification::centredLeft, 1); label (g, made ? "New" : p.category, r.removeFromTop (22), 12, true, wave); r.removeFromTop (12);
         juce::AttributedString s; s.append (made ? "Made here, starting from " + juce::String (p.name) + "." : juce::String (p.description), Fonts::ui (14), col::text); s.setLineSpacing (4); juce::TextLayout t; t.createLayout (s, r.getWidth()); t.draw (g, r.removeFromTop (t.getHeight() + 4)); r.removeFromTop (18);
-        for (int k = 0; k < ed.layerCount(); ++k) { auto* b = ed.layer (k); auto row = r.removeFromTop (74); const auto c = of (b); auto pic = row.removeFromLeft (118).reduced (0, 6); card (g, pic, 7, well);
-            { juce::Graphics::ScopedSaveState ss (g); g.reduceClipRegion (pic.toNearestInt()); if (b->isModel()) drawObject (g, pic.reduced (12, 9), b->modelSettings(), c, 0.17, 0.7f, true); else if (auto* w = b->wave()) for (int z = 0; z < 4; ++z) { const float* d = w->frame ((w->frames - 1) * z / 3); juce::Path q; for (int x = 0; x <= 50; ++x) { const juce::Point<float> v (pic.getX() + 9 + (float) z * 5 + (pic.getWidth() - 36) * (float) x / 50, pic.getBottom() - 14 - (float) z * 6 - (0.5f + 0.42f * d[juce::jmin (2047, x * 2048 / 50)]) * 24); if (x == 0) q.startNewSubPath (v); else q.lineTo (v); } g.setColour (c.withAlpha (0.95f - 0.2f * (float) z)); g.strokePath (q, juce::PathStrokeType (1.4f)); } }
-            row.removeFromLeft (14); label (g, layerName (*b), row.removeFromTop (38).withTrimmedTop (14), 13, true, col::bright); label (g, b->isModel() ? "Model, " + b->formatValue (L::pExciter, b->getBase (L::pExciter)).toLowerCase() : juce::String ("Wave"), row.removeFromTop (18), 12, false, soft); }
-        r.removeFromTop (12); juce::AttributedString a; a.append (made ? juce::String() : library::tagsOf (i).joinIntoString (", "), Fonts::ui (12), soft); a.setLineSpacing (3); t.createLayout (a, r.getWidth()); t.draw (g, r.removeFromTop (60));
+        for (int k = 0; k < ed.layerCount(); ++k) { auto* b = ed.layer (k); auto row = r.removeFromTop (58); const auto c = of (b); auto pic = row.removeFromLeft (104).reduced (0, 5); card (g, pic, 7, well);
+            { juce::Graphics::ScopedSaveState ss (g); g.reduceClipRegion (pic.toNearestInt()); if (b->isModel()) drawObject (g, pic.reduced (12, 9), b->modelSettings(), c, 0.17, 0.7f, true); else if (b->isSample()) { if (auto* t = b->recording()) { const int n = (int) t->top.size(); g.setColour (c.withAlpha (0.8f)); for (int x = 0; x < (int) pic.getWidth() - 16; ++x) { const auto k = (size_t) (x * n / juce::jmax (1, (int) pic.getWidth() - 16)); const float hh = juce::jmax (1.0f, (t->top[k] - t->bottom[k]) * pic.getHeight() * 0.42f); g.fillRect (pic.getX() + 8 + (float) x, pic.getCentreY() - hh / 2, 1.0f, hh); } } } else if (auto* w = b->wave()) for (int z = 0; z < 4; ++z) { const float* d = w->frame ((w->frames - 1) * z / 3); juce::Path q; for (int x = 0; x <= 50; ++x) { const juce::Point<float> v (pic.getX() + 9 + (float) z * 5 + (pic.getWidth() - 36) * (float) x / 50, pic.getBottom() - 14 - (float) z * 6 - (0.5f + 0.42f * d[juce::jmin (2047, x * 2048 / 50)]) * 24); if (x == 0) q.startNewSubPath (v); else q.lineTo (v); } g.setColour (c.withAlpha (0.95f - 0.2f * (float) z)); g.strokePath (q, juce::PathStrokeType (1.4f)); } }
+            row.removeFromLeft (14); label (g, layerName (*b), row.removeFromTop (30).withTrimmedTop (10), 13, true, col::bright); label (g, b->isModel() ? "Model, " + b->formatValue (L::pExciter, b->getBase (L::pExciter)).toLowerCase() : b->isSample() ? "Sample" + (b->recording() != nullptr ? ", " + b->recording()->facts.about() : juce::String()) : juce::String ("Wave"), row.removeFromTop (18), 12, false, soft); }
+        // what the words chosen ask of the dice
+        r.removeFromTop (14); g.setColour (col::line2); g.fillRect (r.removeFromTop (1)); r.removeFromTop (14); label (g, "What the dice will do", r.removeFromTop (22), 14, true, col::bright); r.removeFromTop (6);
+        auto say = [&] (const juce::String& head, const juce::String& text, juce::Colour c) { if (r.getBottom() > 690 && r.getY() > 640) return; if (head.isNotEmpty()) label (g, head, r.removeFromTop (18), 12, true, c); juce::AttributedString q; q.append (text, Fonts::ui (12), plain); q.setLineSpacing (3); t.createLayout (q, r.getWidth()); t.draw (g, r.removeFromTop (t.getHeight() + 9)); };
+        const auto& f = ed.proc.filter; const auto plan = syndice::plan (ed.proc);
+        if (! ed.proc.diceFollowsFilter) say ({}, "Anything at all: it isn't following your choices here.", soft);
+        else { if (f.isEmpty()) say ({}, "Anything. Choose a kind or some words and it goes by them, each layer's effects too.", soft); else if (plan.empty()) say ({}, "A new sound made from parts of the ones shown here.", soft); for (auto& [word, does] : plan) say (word.substring (0, 1).toUpperCase() + word.substring (1), does, wave); if (f.tags.contains ("samples")) say ("Samples", rig::SoundFolder::get().count() > 0 ? "One of your own sounds in at least one layer." : "Your own sounds, once you choose their folder on the Sound page.", taped); }
     }
     void resized() override
     {
         int y = 24; for (auto* k : kinds) { k->setBounds (24, y, 216, 34); y += 38; }
         clear.setBounds (24, 764, 216, 34);
         search.setBounds (264, 12, 440, 36); follow.setBounds (714, 12, 202, 36);
-        int x = 264; y = 58; for (auto* c : tagChips) { const int w = c->wants(); if (x + w > 916) { x = 264; y += 34; } c->setBounds (x, y, w, 29); x += w + 5; }
-        view.setBounds (264, y + 40, 652, 812 - y - 40); cards.setSize (640, juce::jmax (view.getHeight(), ((int) shown.size() + 1) / 2 * 70)); star.setBounds (950, 758, 146, 34); blank.setBounds (1104, 758, 144, 34);
+        int x = 356, group = -1; y = 30; rowAt.clear();
+        for (auto* c : tagChips) { const int w = c->wants() - 6, of = c->getProperties()["group"]; if (of != group) { group = of; x = 348; y += 34; rowAt.push_back (y); } else if (x + w > 910) { x = 348; y += 32; } c->setBounds (x, y, w, 28); x += w + 4; }
+        tagsEnd = y + 36; view.setBounds (264, tagsEnd + 10, 652, 802 - tagsEnd); roll.setBounds (950, 716, 298, 34); cards.setSize (640, juce::jmax (view.getHeight(), ((int) shown.size() + 1) / 2 * 70)); star.setBounds (950, 758, 146, 34); blank.setBounds (1104, 758, 144, 34);
     }
 private:
-    juce::TextEditor search; Press follow { "Dice follow this" }, clear { "Clear the filter" }, blank { "Start from nothing" }, star; juce::OwnedArray<Press> kinds, tagChips; Cards cards; juce::Viewport view; std::vector<int> shown;
+    juce::TextEditor search; Press follow { "Dice follow this" }, clear { "Clear the filter" }, blank { "Start from nothing" }, star, roll { "Roll a new one" }; juce::OwnedArray<Press> kinds, tagChips; std::vector<int> rowAt; int tagsEnd = 56; Cards cards; juce::Viewport view; std::vector<int> shown;
 };
 }
 std::unique_ptr<Page> makeBrowsePage (SynsmithEditor& e) { return std::make_unique<BrowsePage> (e); }

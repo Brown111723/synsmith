@@ -193,6 +193,141 @@ public:
     }
 };
 
+/** The recording: its shape, the part of it that plays, where notes begin in it, and its hits when it is cut into slices. */
+class TapePicture : public Picture
+{
+public:
+    using Picture::Picture;
+    static constexpr float mid = 138, tall = 104;
+    std::vector<juce::Point<float>> handles() override
+    {
+        auto* b = ed.layer(); if (b == nullptr || b->recording() == nullptr) return {};
+        const auto [a, z] = b->region(); return { { picW * a, 14 }, { picW * z, 14 }, { picW * (a + (z - a) * b->getBase (L::pSPos) * 0.01f), picH - 14 } };
+    }
+    void drag (int k, float dx, float, juce::Point<float>) override
+    {
+        auto* b = ed.layer(); if (b == nullptr) return; const float by = dx / picW * 100.0f; const auto [a, z] = b->region();
+        if (k == 0) b->set (L::pSStart, juce::jmin (b->getBase (L::pSEnd) - 0.3f, b->getBase (L::pSStart) + by));
+        if (k == 1) b->set (L::pSEnd, juce::jmax (b->getBase (L::pSStart) + 0.3f, b->getBase (L::pSEnd) + by));
+        if (k == 2) b->set (L::pSPos, b->getBase (L::pSPos) + by / juce::jmax (0.01f, z - a));
+        b->touched();
+    }
+    juce::String reading (int k) override { auto* b = ed.layer(); if (b == nullptr || b->recording() == nullptr) return {}; const double s = b->recording()->facts.seconds, at = s * b->getBase (k == 0 ? L::pSStart : L::pSEnd) * 0.01; return k == 2 ? "Position " + juce::String (juce::roundToInt (b->getBase (L::pSPos))) + "%" : (k == 0 ? "Starts at " : "Ends at ") + juce::String (at, 2) + " s"; }
+    juce::String help (int k) override { return k == 0 ? "Where the part that plays begins" : k == 1 ? "Where it ends" : "Where in it a note begins"; }
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (well); auto* b = ed.layer(); if (b == nullptr) return; const auto* t = b->recording(); const auto all = getLocalBounds().toFloat();
+        if (t == nullptr)
+        {
+            const bool lost = b->samplePath().isNotEmpty(); auto r = all.withTrimmedTop (104);
+            label (g, lost ? "Can't find " + b->sampleName() : "No sample yet", r.removeFromTop (24), 15, true, lost ? col::warn : col::bright, juce::Justification::centred);
+            label (g, lost ? "It has moved or its drive isn't connected." : "Choose one of your sounds below,", r.removeFromTop (20), 12, false, soft, juce::Justification::centred); label (g, lost ? "Choose the folder it is in below and it comes back." : "or drop a sound file here.", r.removeFromTop (20), 12, false, soft, juce::Justification::centred);
+            return;
+        }
+        const auto h = handles(); const int mode = b->getChoice (L::pSMode); const int n = (int) t->top.size();
+        juce::Path p; for (int i = 0; i < n; ++i) { const juce::Point<float> q (picW * (float) i / (float) (n - 1), mid - tall * t->top[(size_t) i]); if (i == 0) p.startNewSubPath (q); else p.lineTo (q); } for (int i = n; --i >= 0;) p.lineTo (picW * (float) i / (float) (n - 1), mid - tall * t->bottom[(size_t) i]); p.closeSubPath();
+        g.setColour (taped.withAlpha (0.16f)); g.fillPath (p);
+        const auto in = juce::Rectangle<float> (h[0].x, 0, h[1].x - h[0].x, picH);
+        { juce::Graphics::ScopedSaveState s (g); g.reduceClipRegion (in.getSmallestIntegerContainer()); g.setColour (taped.withAlpha (0.045f)); g.fillRect (in); g.setColour (taped.withAlpha (0.42f)); g.fillPath (p); g.setColour (taped); g.strokePath (p, juce::PathStrokeType (0.8f)); }
+        const double total = t->data.getNumSamples();
+        if (mode == L::Slices) for (int s : t->facts.slices) { const float x = picW * (float) (s / total); if (x < in.getX() - 1 || x > in.getRight()) continue; g.setColour (col::bright.withAlpha (0.5f)); g.fillRect (x, 30.0f, 1.0f, picH - 60); }
+        const juce::Colour grain (0xffC9A0F0);
+        if (mode == L::Grains || mode == L::Stretched)
+        {
+            // where the grains come from now
+            const bool on = b->liveTime.load() >= 0; const float at = on ? b->livePos.load() * picW : h[2].x, w = juce::jmax (3.0f, picW * (float) (b->getBase (L::pSGrain) * 0.001 / t->facts.seconds)) + (mode == L::Grains ? in.getWidth() * 0.7f * b->getBase (L::pSScatter) * 0.01f : 0.0f);
+            g.setColour (grain.withAlpha (0.2f)); g.fillRect (juce::Rectangle<float> (w, picH).withCentre ({ at, picH / 2 }).getIntersection (all)); g.setColour (grain); g.fillRect (at - 0.75f, 0.0f, 1.5f, picH);
+        }
+        else if (b->liveTime.load() >= 0) { g.setColour (col::bright.withAlpha (0.7f)); g.fillRect (b->livePos.load() * picW - 0.6f, 0.0f, 1.2f, picH); }
+        g.setColour (col::bright); for (int k : { 0, 1 }) { g.fillRect (h[(size_t) k].x - 1.0f, 0.0f, 2.0f, picH); g.fillRoundedRectangle (juce::Rectangle<float> (hover == k || held == k ? 12.0f : 9.0f, 24).withCentre (h[(size_t) k]), 3); }
+        { juce::Path q; const auto a = h[2]; const float z = hover == 2 || held == 2 ? 8.0f : 6.5f; q.addTriangle (a.x - z, a.y + z, a.x + z, a.y + z, a.x, a.y - z); g.setColour (grain); g.fillPath (q); }
+        const auto about = t->facts.about() + (mode == L::Slices ? ", " + juce::String ((int) t->facts.slices.size()) + " slices from C1" : juce::String()); const float w = widthOf (about, 11, false) + 14; const bool right = h[2].x < picW / 2;
+        const auto a = juce::Rectangle<float> (w, 20).withPosition (right ? picW - w - 8 : 8, picH - 26); card (g, a, 5, well.withAlpha (0.8f)); label (g, about, a, 11, false, plain, juce::Justification::centred);
+        bubble (g, held >= 0 ? h[(size_t) held] : juce::Point<float>());
+    }
+};
+
+/** Your sounds, along the bottom: by kind, with a search; click one to put it on the layer, or drag it onto any of them. */
+class SoundsStrip : public juce::Component
+{
+public:
+    explicit SoundsStrip (SynsmithEditor& e) : ed (e), cards (*this)
+    {
+        search.setTextToShowWhenEmpty ("Search", soft); search.setFont (Fonts::ui (12.5f)); search.setIndents (9, 7); search.setColour (juce::TextEditor::backgroundColourId, well); search.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack); search.setColour (juce::TextEditor::focusedOutlineColourId, taped);
+        search.onTextChange = [this] { refill(); }; search.onEscapeKey = [this] { search.clear(); }; addAndMakeVisible (search);
+        for (int i = 0; i < rig::RecordingFacts::numKinds; ++i) { auto* k = kinds.add (new Press (rig::RecordingFacts::kindNames()[i])); k->lit = taped; k->onClick = [this, i] { kind() = kind() == i ? -1 : i; refill(); }; addAndMakeVisible (k); }
+        suits.lit = taped; suits.setTooltip ("Only those whose note is in this layer's neighbourhood: its own, a fourth or a fifth away, or with no note at all"); suits.onClick = [this] { suits.on = ! suits.on; refill(); }; addAndMakeVisible (suits);
+        choose.onClick = [this] { pickFolder(); }; choose.setTooltip ("The folder your sounds are in, with everything inside it. They stay where they are, on this computer"); addAndMakeVisible (choose);
+        view.setViewedComponent (&cards, false); view.setScrollBarsShown (false, true); view.setScrollBarThickness (7); addAndMakeVisible (view);
+        rig::SoundFolder::get().rescan(); refill();
+    }
+    SynsmithEditor& ed;
+    static int& kind() { static int k = -1; return k; }
+    std::vector<rig::SoundFolder::Entry> all, shown;
+    int turn = -1;
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::TextEditor search; juce::OwnedArray<Press> kinds; Press suits { "Fits this" }, choose { "Choose a folder" };
+
+    struct Cards : juce::Component, juce::SettableTooltipClient
+    {
+        explicit Cards (SoundsStrip& s) : strip (s) {} SoundsStrip& strip; int hover = -1; static constexpr float w = 152;
+        juce::Rectangle<float> at (int i) const { return { (float) i * (w + 7), 0, w, 84 }; }
+        void paint (juce::Graphics& g) override
+        {
+            const auto clip = g.getClipBounds().toFloat(); auto* b = strip.ed.layer(); const auto now = b != nullptr && b->isSample() ? b->samplePath() : juce::String();
+            for (int i = juce::jmax (0, (int) (clip.getX() / (w + 7))); i < (int) strip.shown.size() && at (i).getX() < clip.getRight(); ++i)
+            {
+                const auto r = at (i); const auto& e = strip.shown[(size_t) i]; const bool on = e.path == now; card (g, r, 8, i == hover ? col::raised : well); if (on) { g.setColour (taped); g.drawRoundedRectangle (r.reduced (0.75f), 8, 1.5f); }
+                const auto pic = r.reduced (9, 0).withTrimmedTop (7).withHeight (34); const int n = (int) e.facts.peaks.size(); g.setColour (taped.withAlpha (on ? 1.0f : 0.7f));
+                for (int k = 0; k < n; ++k) { const float h = juce::jmax (1.0f, pic.getHeight() * e.facts.peaks[(size_t) k]); g.fillRect (pic.getX() + pic.getWidth() * (float) k / (float) n, pic.getCentreY() - h / 2, juce::jmax (1.0f, pic.getWidth() / (float) n - 0.35f), h); }
+                g.setColour (on ? col::bright : col::text); g.setFont (Fonts::ui (11.5f, true)); g.drawText (e.name, juce::Rectangle<float> (r.getX() + 9, r.getY() + 45, w - 18, 16), juce::Justification::centredLeft, true); label (g, e.facts.about(), { r.getX() + 9, r.getY() + 62, w - 18, 14 }, 11, false, soft);
+            }
+        }
+        int hit (juce::Point<float> p) const { const int i = (int) (p.x / (w + 7)); return i >= 0 && i < (int) strip.shown.size() && at (i).contains (p) ? i : -1; }
+        void mouseMove (const juce::MouseEvent& e) override { if (const int h = hit (e.position); h != hover) { hover = h; setTooltip (h >= 0 ? strip.shown[(size_t) h].name + "\nClick to put it on this layer, or drag it onto another" : juce::String()); repaint(); } }
+        void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
+        void mouseUp (const juce::MouseEvent& e) override { if (e.mouseWasDraggedSinceMouseDown()) return; if (const int h = hit (e.position); h >= 0) strip.ed.useSample (strip.ed.proc.selectedLayer, strip.shown[(size_t) h].path); }
+        void mouseDrag (const juce::MouseEvent& e) override { if (e.getDistanceFromDragStart() < 6 || strip.ed.isDragAndDropActive()) return; const int h = hit (e.getMouseDownPosition().toFloat()); if (h < 0) return; strip.ed.startDragging ("kssample:" + strip.shown[(size_t) h].path, this, juce::ScaledImage (createComponentSnapshot (at (h).toNearestInt())), false); }
+        void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w2) override { if (auto* v = findParentComponentOfClass<juce::Viewport>()) v->setViewPosition (juce::jmax (0, v->getViewPositionX() - juce::roundToInt ((std::abs (w2.deltaX) > std::abs (w2.deltaY) ? w2.deltaX : w2.deltaY) * 420)), 0); juce::ignoreUnused (e); }
+    } cards;
+    juce::Viewport view;
+
+    void pickFolder()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("The folder your sounds are in", rig::SoundFolder::get().folder());
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [safe = juce::Component::SafePointer<SoundsStrip> (this)] (const juce::FileChooser& f) { if (safe != nullptr && f.getResult().isDirectory()) { rig::SoundFolder::get().choose (f.getResult()); safe->turn = -1; } });
+    }
+    void refill()
+    {
+        auto& f = rig::SoundFolder::get(); if (turn != f.turn()) { turn = f.turn(); all = f.all(); }
+        shown.clear(); const auto q = search.getText().trim(); auto* b = ed.layer(); const float mine = b != nullptr && b->recording() != nullptr ? b->recording()->facts.root : -1.0f;
+        for (auto& e : all)
+        {
+            if (kind() >= 0 && e.facts.kind != kind()) continue;
+            bool ok = true; for (auto& w : juce::StringArray::fromTokens (q, " ", "")) if (w.isNotEmpty() && ! (e.name + " " + e.facts.about()).containsIgnoreCase (w)) ok = false;
+            if (suits.on && mine >= 0 && e.facts.root >= 0) { const int d = (((juce::roundToInt (e.facts.root) - juce::roundToInt (mine)) % 12) + 12) % 12; if (d != 0 && d != 5 && d != 7) ok = false; }
+            if (ok) shown.push_back (e);
+        }
+        for (int i = 0; i < kinds.size(); ++i) { kinds[i]->on = kind() == i; kinds[i]->setVisible (! all.empty()); kinds[i]->repaint(); }
+        search.setVisible (! all.empty()); suits.setVisible (! all.empty()); view.setVisible (! all.empty()); choose.text = f.folder() == juce::File() ? "Choose a folder" : "Folder";
+        cards.setSize (juce::jmax (view.getWidth(), (int) ((float) shown.size() * (Cards::w + 7))), 84); resized(); repaint(); cards.repaint();
+    }
+    void tick() { auto& f = rig::SoundFolder::get(); if (turn != f.turn()) refill(); if (f.busy()) repaint(); }
+    void paint (juce::Graphics& g) override
+    {
+        auto& f = rig::SoundFolder::get(); g.setColour (taped); g.fillEllipse (18, 21, 8, 8); label (g, "Your sounds", { 34, 11, 100, 28 }, 14, true, col::bright);
+        if (f.busy()) { const juce::Rectangle<float> r (34, 38, 80, 3); g.setColour (well); g.fillRoundedRectangle (r, 1.5f); g.setColour (taped); g.fillRoundedRectangle (r.withWidth (juce::jmax (3.0f, 80 * f.progress())), 1.5f); }
+        if (all.empty()) { const juce::Rectangle<float> r (0, 56, (float) getWidth(), 20); label (g, f.busy() ? "Listening to them..." : f.folder() == juce::File() ? "Choose the folder your loops, hits and sounds are in. Synsmith listens to each one and sorts them by kind, tempo and key." : "No sounds in that folder.", r, 13, false, col::text, juce::Justification::centred); label (g, "They stay where they are, on this computer. Nothing is copied or sent.", r.translated (0, 22), 12, false, soft, juce::Justification::centred); }
+        else if (shown.empty()) label (g, "None of those.", { 0, 66, (float) getWidth(), 20 }, 13, false, soft, juce::Justification::centred);
+    }
+    void resized() override
+    {
+        int x = getWidth() - 14; auto put = [&] (juce::Component& c, int w) { x -= w; c.setBounds (x, 11, w, 28); x -= 6; };
+        put (choose, choose.wants()); put (suits, suits.wants()); for (int i = kinds.size(); --i >= 0;) put (*kinds[i], kinds[i]->wants());
+        search.setBounds (juce::jmax (136, x - 190), 11, juce::jmin (190, x - 136), 28); view.setBounds (14, 47, getWidth() - 28, 92);
+    }
+};
+
 //------------------------------------------------------------------------------
 /** What both envelope pictures share: time across, the key coming up, a playhead. */
 class TimePicture : public Picture
@@ -439,20 +574,23 @@ public:
 };
 
 //==============================================================================
-class SoundPage : public Page
+class SoundPage : public Page, public juce::FileDragAndDropTarget, public juce::DragAndDropTarget
 {
 public:
-    explicit SoundPage (SynsmithEditor& e) : Page (e), waves (e), object (e), loud (e), filter (e), rhythm (e, false), dirt (e),
+    explicit SoundPage (SynsmithEditor& e) : Page (e), waves (e), object (e), tape (e), loud (e), filter (e), rhythm (e, false), dirt (e), sounds (e),
         portrait ([this] { loud.look = filter.look = portrait.look; loud.repaint(); filter.repaint(); })
     {
-        for (juce::Component* c : { (juce::Component*) &waves, (juce::Component*) &object, (juce::Component*) &loud, (juce::Component*) &filter, (juce::Component*) &rhythm, (juce::Component*) &dirt }) addAndMakeVisible (c);
-        kindSwitch.get = [this] { auto* b = ed.layer(); return b != nullptr && b->isModel() ? 1 : 0; };
-        kindSwitch.set = [this] (int i) { if (auto* b = ed.layer(); b != nullptr && (i == 1) != b->isModel()) { ed.engine().checkpoint(); b->set (L::pSource, (float) i); b->touched(); ed.changed(); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SynsmithEditor> (&ed)] { if (safe != nullptr) safe->rebuild(); }); } };
+        for (juce::Component* c : { (juce::Component*) &waves, (juce::Component*) &object, (juce::Component*) &tape, (juce::Component*) &sounds, (juce::Component*) &loud, (juce::Component*) &filter, (juce::Component*) &rhythm, (juce::Component*) &dirt }) addAndMakeVisible (c);
+        kindSwitch.get = [this] { auto* b = ed.layer(); return b != nullptr ? b->getChoice (L::pSource) : 0; };
+        kindSwitch.set = [this] (int i) { if (auto* b = ed.layer(); b != nullptr && i != b->getChoice (L::pSource)) { ed.engine().checkpoint(); b->set (L::pSource, (float) i); b->touched(); ed.changed(); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SynsmithEditor> (&ed)] { if (safe != nullptr) safe->rebuild(); }); } };
         view.get = [this] { return filter.spectrum ? 1 : 0; }; view.set = [this] (int i) { filter.spectrum = i == 1; filter.repaint(); };
         strike.get = [this] { auto* b = ed.layer(); return b != nullptr ? b->getChoice (L::pExciter) : 0; };
         strike.set = [this] (int i) { if (auto* b = ed.layer()) { ed.engine().checkpoint(); b->set (L::pExciter, (float) i); if (i == rig::ModelVoice::Layer && b->getChoice (L::pModBy) == 0) b->set (L::pModBy, (float) (ed.proc.selectedLayer == 0 ? 2 : 1)); b->touched(); ed.changed(); repaint(); ed.repaint(); } };
         strike.setTooltip ("What sets it ringing. Layer: another layer's sound does (choose which at the bottom right)");
-        source.onClick = [this] { if (auto* b = ed.layer()) { if (b->isModel()) objectShelf(); else waveShelf(); } };
+        source.onClick = [this] { if (auto* b = ed.layer()) { if (b->isModel()) objectShelf(); else if (b->isSample()) loadSampleFile(); else waveShelf(); } };
+        plays.get = [this] { auto* b = ed.layer(); return b != nullptr ? b->getChoice (L::pSMode) : 0; }; plays.setTooltip ("Whole: once through. Loop: round and round. Stretch: in time with the song, at any pitch. Grains: a cloud of tiny pieces. Slices: every key a hit of its own, from C1");
+        plays.set = [this] (int i) { if (auto* b = ed.layer()) { ed.engine().checkpoint(); b->set (L::pSMode, (float) i); b->touched(); ed.changed(); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SoundPage> (this)] { if (safe != nullptr) safe->build(); }); } };
+        flip.onClick = [this] { showSounds() = ! showSounds(); build(); }; flip.setTooltip ("The strip along the bottom: your sounds, or this layer's rhythm and movements");
         source.setTooltip ("Choose from everything there is, with pictures");
         ampShape.onClick = [this] { envelopeShelf (false); }; ampShape.setTooltip ("Loudness envelopes, with pictures");
         filterShape.onClick = [this] { envelopeShelf (true); }; filterShape.setTooltip ("Filter envelopes, with pictures");
@@ -462,7 +600,7 @@ public:
         open.onClick = [this] { ed.showPage (SynsmithEditor::Modulation); };
         by.onClick = [this] { byMenu(); }; by.setTooltip ("Another layer bends this one: it shifts a wave's phase, or shakes a model");
         play.onClick = [this] { voiceMenu(); }; play.setTooltip ("How many notes at once");
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &kindSwitch, &view, &strike, &source, &ampShape, &filterShape, &type, &then, &open, &by, &play }) addAndMakeVisible (c);
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &kindSwitch, &view, &strike, &plays, &flip, &source, &ampShape, &filterShape, &type, &then, &open, &by, &play }) addAndMakeVisible (c);
     }
     juce::String thenText() { auto* b = ed.layer(); return b == nullptr ? juce::String() : "Then  " + b->formatValue (L::pPathMode, b->getBase (L::pPathMode)); }
 
@@ -473,15 +611,26 @@ public:
         if (b == nullptr) return;
         const int li = ed.proc.selectedLayer; const juce::String at (":" + juce::String (li));
         const auto c = of (b); const auto letter = c.brighter (0.25f);
-        const bool m = b->isModel();
-        waves.setVisible (! m); object.setVisible (m); strike.setVisible (m); then.setVisible (! m);
-        kindSwitch.colour = view.colour = strike.colour = c;
+        const bool m = b->isModel(), s = b->isSample(), strip = s && showSounds();
+        waves.setVisible (! m && ! s); object.setVisible (m); tape.setVisible (s); strike.setVisible (m); plays.setVisible (s); then.setVisible (! m && ! s);
+        flip.setVisible (s); flip.text = strip ? "Rhythm" : "Your sounds"; sounds.setVisible (strip); rhythm.setVisible (! strip); open.setVisible (! strip);
+        kindSwitch.colour = view.colour = strike.colour = plays.colour = c;
         auto dial = [&] (int p, const char* n, const char* tip = "") { auto* d = dials.add (new Dial (ed, { b, p }, n, c)); d->tip = tip; addAndMakeVisible (d); };
         auto cell = [&] (int p, const char* n) { addAndMakeVisible (cells.add (new Cell (ed, { b, p }, n, letter))); };
         if (m)
         {
             dial (L::pSize, "Size", "How big it is. Bigger things have more of themselves below the note"); dial (L::pMat, "Material", "Flesh, wood, bone, stone, glass, bronze, steel, and something that never damps"); dial (L::pStiff, "Stiffness", "Pulls its tones together or pushes them apart"); dial (L::pRing, "Ring", "How long it rings");
             dial (L::pBody, "Body", "What it stands on"); dial (L::pForce, "Force", "How hard it is struck, bowed or blown"); dial (L::pRough, "Roughness", "Grit in the strike, hair in the bow"); dial (L::pChaos, "Chaos", "Things come loose: they rattle, land twice, lose their place");
+        }
+        else if (s)
+        {
+            const int mode = b->getChoice (L::pSMode); const bool grains = mode == L::Grains, stretch = mode == L::Stretched;
+            dial (L::pSPos, mode == L::Slices ? "First slice" : "Position", mode == L::Slices ? "Which slice C1 plays" : "Where in it a note begins");
+            if (grains || stretch) { dial (L::pSSpeed, "Speed", stretch ? "How fast it goes through, without changing its pitch. A loop at 100% keeps the song's time; at 0 it stands still" : "How fast the cloud moves through the sound: at 0 it stands still"); dial (L::pSGrain, "Grain size", "Short is rough and buzzing, long is smooth"); }
+            else { dial (L::pSStart, "Start"); dial (L::pSEnd, "End"); }
+            dial (L::pSScatter, "Scatter", grains ? "How far around the position the grains come from" : mode == L::Slices ? "How often a key plays some other slice" : "No two notes begin in quite the same place");
+            if (grains) dial (L::pSDensity, "Density", "How many grains sound at once"); else dial (L::pNoise, "Noise");
+            dial (L::pSRev, "Reverse", grains || stretch ? "How many of the grains play backwards" : "How often a note plays backwards"); dial (L::pSWave, "Into a wave", "The same moment of it as a pure tone you can play: between, both"); dial (L::pSKeys, "Keys", "How much the keys change its pitch: none, and every key plays it as it is");
         }
         else
         {
@@ -495,12 +644,13 @@ public:
         dirt.set ({ b, L::pDirt }, { b, L::pFDrive }, c); dirt.diceKey = "freq:" + juce::String (li);
         { auto* d = dials.add (new Dial (ed, { b, L::pModAmt }, "Amount", c, 38, false)); addAndMakeVisible (d); }
         cell (L::pAAtk, "A"); cell (L::pADec, "D"); cell (L::pASus, "S"); cell (L::pARel, "R"); cell (L::pEAtk, "A"); cell (L::pEDec, "D"); cell (L::pESus, "S"); cell (L::pERel, "R");
-        if (! m) { cell (L::pPathTime, "Path"); cell (L::pPathD, "End"); }
+        if (! m && ! s) { cell (L::pPathTime, "Path"); cell (L::pPathD, "End"); }
         for (auto* k : { "timbre", "amp", "freq", "moves" }) addAndMakeVisible (tools.add (new Tools (ed, k + at)));
+        tools[3]->setVisible (! strip);
         // what moves in it (the first three)
         for (auto& r : ed.engine().mods.routes)
-            if (r.target == b->id && lanes.size() < 2 && juce::isPositiveAndBelow (r.param, b->numParams())) addAndMakeVisible (lanes.add (new Lane (ed, r.source, b->getSpecs()[(size_t) r.param].name.toLowerCase().replaceFirstOccurrenceOf (b->getSpecs()[(size_t) r.param].name.substring (0, 1).toLowerCase(), b->getSpecs()[(size_t) r.param].name.substring (0, 1)))));
-        rhythm.build();
+            if (! strip && r.target == b->id && lanes.size() < 2 && juce::isPositiveAndBelow (r.param, b->numParams())) addAndMakeVisible (lanes.add (new Lane (ed, r.source, b->getSpecs()[(size_t) r.param].name.toLowerCase().replaceFirstOccurrenceOf (b->getSpecs()[(size_t) r.param].name.substring (0, 1).toLowerCase(), b->getSpecs()[(size_t) r.param].name.substring (0, 1)))));
+        rhythm.build(); sounds.refill();
         words();
         loud.settle(); filter.settle();
         portrait.follow (b, c);
@@ -527,6 +677,7 @@ public:
         const bool sounding = b->liveTime.load() >= 0;
         if (waves.isVisible() && (sounding || was || ticks % 5 == 0)) waves.repaint();
         if (object.isVisible()) object.repaint();
+        if (tape.isVisible() && (sounding || was || ticks % 5 == 0)) tape.repaint(); if (sounds.isVisible()) sounds.tick();
         if (sounding || was || ticks % 5 == 0) { loud.repaint(); filter.repaint(); }
         was = sounding;
         for (auto* d : dials) if (d->knob.ok() && (d->knob.block->isModulated (d->knob.param) || ticks % 6 == 0)) d->repaint();
@@ -542,11 +693,11 @@ public:
         const char* names[] { "Timbre", "Amplitude", "Frequency" };
         for (int i = 0; i < 3; ++i) { card (g, column (i).toFloat()); label (g, names[i], column (i).toFloat().removeFromTop (50).withTrimmedLeft (14), 14, true, col::bright); }
         const auto m = bottom().toFloat(); card (g, m);
-        g.setColour (col::line2); g.fillRect (m.getX() + (float) split, m.getY(), 1.0f, m.getHeight()); g.fillRect (m.getRight() - 252, m.getY(), 1.0f, m.getHeight());
-        label (g, "Moving here", { m.getX() + (float) split + 14, m.getY() + 11, 160, 28 }, 14, true, col::bright);
+        const bool strip = sounds.isVisible(); g.setColour (col::line2); if (! strip) g.fillRect (m.getX() + (float) split, m.getY(), 1.0f, m.getHeight()); g.fillRect (m.getRight() - 252, m.getY(), 1.0f, m.getHeight());
+        if (! strip) label (g, "Moving here", { m.getX() + (float) split + 14, m.getY() + 11, 160, 28 }, 14, true, col::bright);
         label (g, "Layer", { m.getRight() - 238, m.getY() + 11, 100, 28 }, 14, true, col::bright);
         label (g, "Driven by", { m.getRight() - 238, m.getY() + 58, 90, 20 }, 12, false, soft); label (g, "Voices", { m.getRight() - 238, m.getY() + 102, 90, 20 }, 12, false, soft);
-        if (lanes.isEmpty())
+        if (lanes.isEmpty() && ! strip)
         {
             const juce::Rectangle<float> r (m.getX() + (float) split + 14, m.getY() + 64, m.getWidth() - (float) split - 280, 20);
             label (g, "Nothing yet. Drag a movement onto", r, 12, false, soft, juce::Justification::centred); label (g, "any knob, or roll the dice.", r.translated (0, 19), 12, false, soft, juce::Justification::centred);
@@ -561,10 +712,10 @@ public:
         {
             const auto c = column (i);
             juce::Rectangle<int> pic (c.getX() + (c.getWidth() - 402) / 2, 50, 402, 274);
-            if (i == 0) { waves.setBounds (pic); object.setBounds (pic); } else if (i == 1) loud.setBounds (pic); else filter.setBounds (pic);
+            if (i == 0) { waves.setBounds (pic); object.setBounds (pic); tape.setBounds (pic); } else if (i == 1) loud.setBounds (pic); else filter.setBounds (pic);
             if (tools.size() < 4) continue;
             int r = put (*tools[i], c.getRight() - 10, 9, 58, 32);
-            if (i == 0) { r = put (source, r, 9, juce::jmin (150, source.wants()), 32); put (kindSwitch, r, 9, kindSwitch.wants (20), 32); }
+            if (i == 0) { r = put (source, r, 9, juce::jmin (102, source.wants()), 32); put (kindSwitch, r, 9, kindSwitch.wants (17), 32); }
             if (i == 1) put (ampShape, r, 9, ampShape.wants(), 32);
             if (i == 2) { r = put (view, r, 9, view.wants (14), 32); r = put (filterShape, r, 9, filterShape.wants(), 32); put (type, r, 9, juce::jmin (82, type.wants()), 32); }
             // the cells under the picture, then two rows of knobs
@@ -576,7 +727,7 @@ public:
             if (i > 0) for (int k = 0; k < 4 && (i - 1) * 4 + k < cells.size(); ++k) cells[(i - 1) * 4 + k]->setBounds (x0 + k * (cw + 6), 334, cw, 34);
             else
             {
-                strike.even = false; strike.setBounds (x0, 334, w, 34);
+                strike.even = false; strike.setBounds (x0, 334, w, 34); plays.even = true; plays.setBounds (x0, 334, w, 34);
                 if (cells.size() > 9) { cells[8]->setBounds (x0, 334, cw + 24, 34); cells[9]->setBounds (x0 + cw + 30, 334, cw + 24, 34); then.setBounds (x0 + 2 * cw + 60, 334, w - 2 * cw - 60, 34); }
             }
         }
@@ -585,7 +736,7 @@ public:
         {
             const int r = put (*tools[3], m.getRight() - 262, m.getY() + 11, 56, 28); put (open, r, m.getY() + 11, open.wants(), 28);
         }
-        rhythm.setBounds (m.withWidth (split));
+        rhythm.setBounds (m.withWidth (split)); sounds.setBounds (m.withTrimmedRight (252)); flip.setBounds (m.getRight() - 14 - flip.wants(), m.getY() + 11, flip.wants(), 28);
         const int lw = (m.getWidth() - split - 252 - 28 - 8) / 2;
         for (int k = 0; k < lanes.size(); ++k) lanes[k]->setBounds (m.getX() + split + 14 + k * (lw + 8), m.getY() + 47, lw, 88);
         const int right = m.getRight() - 14;
@@ -595,14 +746,26 @@ public:
     }
 
 private:
-    WavePicture waves; ObjectPicture object; LoudPicture loud; FilterPicture filter; RhythmPanel rhythm; DirtTile dirt;
-    Choose kindSwitch { { "Wave", "Model" }, wave }, view { { "Time", "Spectrum" }, wave }, strike { rig::ModelVoice::exciterNames(), model };
-    Press source { "", true }, ampShape { "Shape", true }, filterShape { "Shape", true }, type { "", true }, then, open { "Open" }, by { "", true }, play { "", true };
+    WavePicture waves; ObjectPicture object; TapePicture tape; LoudPicture loud; FilterPicture filter; RhythmPanel rhythm; DirtTile dirt; SoundsStrip sounds;
+    static bool& showSounds() { static bool on = true; return on; }
+    Choose kindSwitch { { "Wave", "Model", "Sample" }, wave }, plays { { "Whole", "Loop", "Stretch", "Grains", "Slices" }, taped }, view { { "Time", "Spectrum" }, wave }, strike { rig::ModelVoice::exciterNames(), model };
+    Press source { "", true }, ampShape { "Shape", true }, filterShape { "Shape", true }, type { "", true }, then, open { "Open" }, flip { "Rhythm" }, by { "", true }, play { "", true };
     juce::OwnedArray<Dial> dials; juce::OwnedArray<Cell> cells; juce::OwnedArray<Tools> tools; juce::OwnedArray<Lane> lanes;
     int ticks = 0; bool was = false;
     std::unique_ptr<juce::FileChooser> chooser; std::unique_ptr<DrawPad> pad;
     Portrait portrait;
 
+    // a sound file from the desktop, or one of the strip's
+    static bool playable (const juce::String& f) { return juce::File (f).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"); }
+    bool isInterestedInFileDrag (const juce::StringArray& f) override { return f.size() > 0 && playable (f[0]); }
+    void filesDropped (const juce::StringArray& f, int, int) override { ed.useSample (ed.proc.selectedLayer, f[0]); }
+    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("kssample:"); }
+    void itemDropped (const SourceDetails& d) override { ed.useSample (ed.proc.selectedLayer, d.description.toString().fromFirstOccurrenceOf (":", false, false)); }
+    void loadSampleFile()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("A sound", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe = juce::Component::SafePointer<SoundPage> (this)] (const juce::FileChooser& f) { if (safe != nullptr && f.getResult().existsAsFile()) safe->ed.useSample (safe->ed.proc.selectedLayer, f.getResult().getFullPathName()); });
+    }
     void byMenu()
     {
         juce::PopupMenu m; auto* b = ed.layer(); if (b == nullptr) return;

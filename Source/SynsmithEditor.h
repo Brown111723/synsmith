@@ -35,6 +35,8 @@ public:
     void openMovement (int source) { selectedSource = source; showPage (Modulation); rebuild(); }
 
     /** amount: 0 a nudge, 1 anything (SynsmithDice.h). */
+    /** Puts a recording on a layer (message thread), and says so if it can't be read. */
+    void useSample (int layer, const juce::String& path);
     void roll (const juce::String& key, float amount = 1.0f);
     void rollAll (float amount = 1.0f);
     /** Match (SynsmithMatch.h): to "open:<id>", "sound:<patch>" or "kept:<name>". */

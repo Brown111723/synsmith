@@ -22,5 +22,7 @@ void roll (SynsmithProcessor&, const juce::String& key, juce::Random&, float amo
 void rollAll (SynsmithProcessor&, juce::Random&, float amount = 1.0f);
 /** The sounds the dice breed from: the browser's filter's, or all of them. */
 std::vector<int> pool (const SynsmithProcessor&);
+/** What the words chosen in the browser ask of the layers' effects: the word, and that in a sentence. */
+std::vector<std::pair<juce::String, juce::String>> plan (const SynsmithProcessor&);
 }
 } // namespace ts
