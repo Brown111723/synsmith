@@ -10,6 +10,7 @@
 #include "../Source/SynsmithLayers.h"
 #include <chrono>
 #include <iostream>
+#include <map>
 
 using namespace ts;
 static int bad = 0, good = 0;
@@ -48,6 +49,37 @@ static Take play (rig::Engine& e, std::vector<int> notes, double held, double to
     for (size_t i = t.l.size() - 9600; i < t.l.size(); ++i) end += t.l[i] * t.l[i];
     t.loud = (float) (10 * std::log10 (best + 1e-20)); t.tail = (float) (10 * std::log10 (end / 9600 + 1e-20));
     return t;
+}
+
+/** Unison, octaves, width: on every kind of layer, and from the master. */
+static void biggerChecks()
+{
+    using L = rig::LayerBlock; using M = rig::MasterBlock;
+    auto at = [] (const std::vector<float>& x, double hz) { double a = 0, b = 0; const size_t n0 = 24000, n1 = juce::jmin (x.size(), (size_t) 72000); for (size_t i = n0; i < n1; ++i) { const double p = juce::MathConstants<double>::twoPi * hz * (double) i / 48000.0; a += x[i] * std::cos (p); b += x[i] * std::sin (p); } return 20 * std::log10 (std::sqrt (a * a + b * b) / (double) (n1 - n0) + 1e-9); };
+    auto wide = [] (const Take& t) { double m = 1e-12, s = 0; for (size_t i = 24000; i < t.l.size(); ++i) { m += juce::square (t.l[i] + t.r[i]); s += juce::square (t.l[i] - t.r[i]); } return 10 * std::log10 (s / m + 1e-9); };
+    SynsmithProcessor p; p.prepareToPlay (48000.0, 256); p.engine.limiterOn = false; p.loadSound (0);
+    { const auto v = layers::read (p.engine); for (int i = (int) v.layers.size(); --i > 0;) { v.layers[(size_t) i].source->set (L::pVLevel, -48); } for (auto* f : v.master) f->bypassed = true; for (auto& l : v.layers) for (auto* f : l.fx) f->bypassed = true; for (int i = 0; i < M::numMasterParams; ++i) if (v.section->getSpecs()[(size_t) i].toggle) v.section->set (i, 0); for (int i = (int) p.engine.mods.routes.size(); --i >= 0;) p.engine.removeModRoute (i); }
+    auto* l = layers::read (p.engine).layers[0].source; auto* m = layers::read (p.engine).section; juce::String err;
+    auto plain = [&] (int source) { l->set (L::pSource, (float) source); if (source == 0) { l->loadWave ("Basic shapes/Basic Shapes", err); l->set (L::pPos, 0); l->set (L::pUni, 1); } for (int q : { (int) L::pTune, (int) L::pDrift, (int) L::pOctDown, (int) L::pOctUp, (int) L::pNoise, (int) L::pFold, (int) L::pBendW, (int) L::pHarm, (int) L::pPathB, (int) L::pPathC, (int) L::pPathD, (int) L::pFEnv, (int) L::pPunch, (int) L::pRhythm, (int) L::pDirt, (int) L::pFDrive, (int) L::pModBy }) l->set (q, 0); l->set (L::pVLevel, -6); l->set (L::pFType, 5); l->set (L::pLow, 20); l->set (L::pHigh, 20000); l->set (L::pAAtk, 3); l->set (L::pASus, 100); l->set (L::pUni, 1); l->set (L::pWidth, 100); l->set (L::pPan, 0);
+        if (source == 1) { l->set (L::pKind, 0); l->set (L::pMorph, 0); l->set (L::pExciter, 2); l->set (L::pChaos, 0); l->set (L::pSize, 0); l->set (L::pRing, 8); } };
+    const double c4 = 261.626;
+    for (int source : { 0, 1 })
+    {
+        const juce::String kind (source == 0 ? "a wave" : "an object"); plain (source); const auto dry = play (p.engine, { 60 }, 1.6, 1.6); play (p.engine, {}, 0, 6);
+        l->set (L::pOctDown, 80); const auto down = play (p.engine, { 60 }, 1.6, 1.6); play (p.engine, {}, 0, 6); l->set (L::pOctDown, 0);
+        check (at (down.l, c4 / 2) > at (dry.l, c4 / 2) + 15, kind + ": the octave below is there (" + juce::String (at (dry.l, c4 / 2), 1) + " to " + juce::String (at (down.l, c4 / 2), 1) + " dB)");
+        m->set (M::pThickOn, 1); m->set (M::pUnison, 1); m->set (M::pOctDown, 80); const auto all = play (p.engine, { 60 }, 1.6, 1.6); play (p.engine, {}, 0, 6); check (at (all.l, c4 / 2) > at (dry.l, c4 / 2) + 15, kind + ": and from the master"); m->set (M::pOctDown, 0); m->set (M::pThickOn, 0);
+        l->set (L::pUni, 5); l->set (L::pDet, 30); l->set (L::pSpread, 100); const auto many = play (p.engine, { 60 }, 1.6, 1.6); play (p.engine, {}, 0, 6); l->set (L::pUni, 1);
+        check (many.finite && wide (many) > wide (dry) + 1.5 && std::abs (many.loud - dry.loud) < 5, kind + ": unison spreads it (" + juce::String (wide (dry), 1) + " to " + juce::String (wide (many), 1) + " dB of side) and keeps its level (" + juce::String (many.loud - dry.loud, 1) + " dB)");
+    }
+    {
+        rig::Widener w; w.prepare (48000.0); juce::Random q (2); double side = 0, mid = 0, off = 0;
+        for (int k = 0; k < 400; ++k) { float x[64], a[64], b[64]; for (int i = 0; i < 64; ++i) x[i] = a[i] = b[i] = 0.3f * (q.nextFloat() - 0.5f); w.process (a, b, 64, 1.0f, 0.4f, 0.4f, 120.0f); for (int i = 0; i < 64; ++i) { side += juce::square (a[i] - b[i]); mid += juce::square (a[i] + b[i]); off += juce::square (a[i] + b[i] - 2 * x[i]); } }
+        check (side > 0.4 * mid, "Dimension makes a mono sound wide (" + juce::String (10 * std::log10 (side / mid), 1) + " dB of side)"); check (off < 1e-6 * mid, "and in mono it is as it was");
+    }
+    m->set (M::pWideOn, 1); m->set (M::pDim, 100); m->set (M::pMono, 20); check (wide (play (p.engine, { 60 }, 1.6, 1.6)) > -12, "and it works on the Master page");
+    p.engine.outputGainDb = -9.0f; p.loadSound (5); check (std::abs (p.engine.outputGainDb.load() + 9.0f) < 0.01f, "the output stays as set when the sound changes"); juce::Random rng (3); syndice::rollAll (p, rng, 1.0f); check (std::abs (p.engine.outputGainDb.load() + 9.0f) < 0.01f, "and when it is rolled");
+    juce::MemoryBlock mb; p.getStateInformation (mb); SynsmithProcessor q; q.prepareToPlay (48000.0, 256); q.setStateInformation (mb.getData(), (int) mb.getSize()); check (std::abs (q.engine.outputGainDb.load() + 9.0f) < 0.01f, "and it is saved with the song");
 }
 
 static std::vector<int> chordFor (const library::Patch& p)
@@ -275,6 +307,22 @@ int main (int argc, char** argv)
         std::cout << with << " with samples, broken " << broken << ", quiet " << quiet << ", slowest roll " << juce::roundToInt (slowest) << " ms" << std::endl; return broken + quiet;
     }
     if (args.contains ("--threads")) rig::judge::Contest::threads() = args[args.indexOf ("--threads") + 1].getIntValue();
+    if (args.contains ("--briefs"))
+    {
+        // --briefs <folder> <list> <out>: a line each, "number|kind|words, words": the best of a few for it, played, and kept so what was in it can be looked up
+        const int a = args.indexOf ("--briefs"); rig::SoundFolder::home() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("mine.json"); auto& f = rig::SoundFolder::get(); f.choose (juce::File (args[a + 1])); f.wait (600000);
+        rig::judge::Taste::home() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("taste-test.txt"); const juce::File out (args[a + 3]); out.createDirectory(); juce::StringArray lines; juce::File (args[a + 2]).readLines (lines); rig::judge::Contest::threads() = 2;
+        for (auto& line : lines)
+        {
+            const auto w = juce::StringArray::fromTokens (line, "|", ""); if (w.size() < 3) continue; SynsmithProcessor p; p.prepareToPlay (48000.0, 256); if (w[1] != "any") p.filter.category = w[1]; p.filter.tags = juce::StringArray::fromTokens (w[2], ",", ""); p.filter.tags.trim(); p.filter.tags.removeEmptyStrings();
+            if (p.filtered().empty()) std::cout << w[0] << " NOTHING on the shelf for it" << std::endl;
+            auto c = syndice::contest (p, 0.7f, 24, 600.0); while (! c->finished()) juce::Thread::sleep (10); const auto best = c->best (1); if (best.empty()) continue; const auto& e = best[0]; syndice::put (p, e);
+            juce::StringArray what; for (auto& l : layers::read (p.engine).layers) { auto n = l.source->isSample() ? "[" + l.source->sampleName() + "]" : l.source->isModel() ? library::objectName (*l.source) : l.source->waveName(); for (auto* x : l.fx) n << "+" << x->getName(); what.add (n); }
+            const auto t = play (p.engine, syndice::keysFor (p), 6.0, 7.5); wav (t, out.getChildFile (w[0] + ".wav")); out.getChildFile (w[0] + ".xml").replaceWithText (e.state.toXmlString());
+            std::cout << w[0] << "|" << juce::String (e.score, 0) << "|" << e.traits.text() << "|off " << juce::String (e.against, 0) << "|" << what.joinIntoString (" / ") << (t.finite && t.peak < 2 && t.loud > -40 ? "" : "  BROKEN") << std::endl;
+        }
+        return 0;
+    }
     if (args.contains ("--best"))
     {
         // --best <folder or -> <out> <how many times> <kind or any> [words...]: the best three of forty each time, and what was left out
@@ -298,6 +346,42 @@ int main (int argc, char** argv)
         juce::Random rng (5); for (const char* tag : { "", "distorted", "rhythmic", "aggressive" }) for (float a : { 0.6f, 1.0f }) { double t[8] {}; p.filter = {}; if (*tag) p.filter.tags.add (tag); for (int i = 0; i < 80; ++i) { p.loadSound (rng.nextInt ((int) library::patches().size())); if (*tag) p.filter.tags = { tag }; syndice::rollAll (p, rng, a); look (p, t); } say (juce::String ("dice ") + tag + " " + juce::String (a, 1), t); }
         return 0;
     }
+    if (args.contains ("--cpu"))
+    {
+        // what a sound costs, and which parts of it: share of one core, three keys held
+        const int want = juce::jmax (4, args[args.indexOf ("--cpu") + 1].getIntValue()); std::map<juce::String, std::pair<double, int>> each; std::vector<std::pair<double, juce::String>> sums; juce::Random rng (11);
+        auto cost = [] (rig::Engine& e) { play (e, { 40, 47, 55 }, 1.0, 1.0); return play (e, { 40, 47, 55 }, 1.5, 1.5).cpu; };
+        for (int k = 0; k < want; ++k)
+        {
+            SynsmithProcessor p; p.prepareToPlay (48000.0, 256); p.loadSound (rng.nextInt ((int) all.size())); syndice::rollAll (p, rng, 0.9f); juce::Thread::sleep (150);
+            const double whole = cost (p.engine); juce::String what; const auto v = layers::read (p.engine);
+            auto one = [&] (rig::Block& b, const juce::String& n) { const bool was = b.bypassed.load(); b.bypassed = true; const double d = whole - cost (p.engine); b.bypassed = was; auto& x = each[n]; x.first += d; ++x.second; what << "  " << n << " " << juce::String (d, 1); };
+            for (auto& l : v.layers) { one (*l.source, l.source->isModel() ? "Model" : l.source->isSample() ? "Sample" : "Wave"); for (auto* f : l.fx) one (*f, f->getName()); }
+            for (auto* f : v.master) one (*f, "Master " + f->getName()); if (v.section != nullptr) one (*v.section, "Master section");
+            sums.push_back ({ whole, what });
+        }
+        std::sort (sums.begin(), sums.end(), [] (auto& a, auto& b) { return a.first > b.first; }); double t = 0; for (auto& x : sums) t += x.first;
+        for (auto& x : sums) std::cout << juce::String (x.first, 1) << "%:" << x.second << "\n"; std::cout << "average " << juce::String (t / want, 2) << "%\n";
+        for (auto& [n, x] : each) std::cout << n << ": " << juce::String (x.first / x.second, 2) << "% each (" << x.second << ")\n"; return 0;
+    }
+    if (args.contains ("--blocks"))
+    {
+        // each effect by itself, rolled a few times: share of one core
+        juce::ScopedNoDenormals quick; juce::Random rng (3); std::vector<std::pair<double, juce::String>> out;
+        for (auto& [group, types] : rig::builtInGroups()) for (auto t : types)
+        {
+            if (rig::categoryForBuiltIn (t) == rig::Category::Amp || rig::categoryForBuiltIn (t) == rig::Category::Cab) continue; double sum = 0, top = 0;
+            for (int k = 0; k < 6; ++k)
+            {
+                auto n = rig::Engine::makeNode (t); auto* b = dynamic_cast<rig::Block*> (n.get()); if (b == nullptr) continue; n->prepare (48000.0, 256); b->randomise (rng, 1.0f); if (t == rig::NodeType::Motion) { b->set (rig::MotionBlock::pIrMix, 40); b->set (rig::MotionBlock::pIr, (float) (k * 4 + 1)); b->set (rig::MotionBlock::pFilter, 60); }
+                juce::AudioBuffer<float> x (2, 256); auto go = [&] (int blocks) { for (int i = 0; i < blocks; ++i) { for (int c = 0; c < 2; ++c) for (int j = 0; j < 256; ++j) x.setSample (c, j, 0.2f * (rng.nextFloat() - 0.5f)); n->process (x, 256); } };
+                go (20); juce::Thread::sleep (250); go (300); const auto a = std::chrono::steady_clock::now(); go (560); const double c = std::chrono::duration<double> (std::chrono::steady_clock::now() - a).count() / (560 * 256 / 48000.0) * 100 - 0.05; sum += c; top = juce::jmax (top, c);
+            }
+            out.push_back ({ sum / 6, rig::builtInShortName (t) + ": " + juce::String (sum / 6, 2) + "%, at most " + juce::String (top, 2) + "%" });
+        }
+        std::sort (out.begin(), out.end(), [] (auto& a, auto& b) { return a.first > b.first; }); for (auto& x : out) std::cout << x.second << "\n"; return 0;
+    }
+    if (args.contains ("--bigger")) { biggerChecks(); std::cout << good << " passed, " << bad << " failed" << std::endl; return bad; }
     if (args.contains ("--hits"))
     {
         juce::Random rng (3); for (int k = 0; k < 40; ++k) { SynsmithProcessor p; p.prepareToPlay (48000.0, 256); p.engine.limiterOn = false; p.filter.category = "Impacts and hits"; syndice::rollAll (p, rng, 0.9f); const auto a = play (p.engine, { 40 }, 2.0, 2.1), b = play (p.engine, { 40 }, 4.0, 4.1);

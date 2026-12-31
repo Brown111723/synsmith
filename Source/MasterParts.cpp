@@ -194,7 +194,6 @@ void RhythmPanel::tick() { grid.repaint(); light.repaint(); mode.repaint(); word
 void RhythmPanel::paint (juce::Graphics& g)
 {
     label (g, master ? "Master rhythm" : "Rhythm", { 36, 11, 110, 28 }, 14, true, col::bright);
-    if (master) label (g, "Layers in step", { 160, 11, 90, 28 }, 12, false, soft);
 }
 void RhythmPanel::resized()
 {
@@ -203,7 +202,7 @@ void RhythmPanel::resized()
     if (tools != nullptr) put (*tools, 56);
     put (more, more.wants()); put (patterns, patterns.wants()); put (rate, rate.wants());
     if (! master) { put (from, from.wants()); mode.setBounds (98, 11, mode.wants (18), 28); }
-    for (int i = 0; i < followers.size(); ++i) followers[i]->setBounds (248 + i * 34, 11, 30, 28);
+    for (int i = 0; i < followers.size(); ++i) followers[i]->setBounds (master ? 128 + i * 29 : 248 + i * 34, 11, master ? 27 : 30, 28);
     if (master)
     {
         grid.setBounds (14, 50, getWidth() - 28, getHeight() - 50 - 104); const int w = (getWidth() - 28) / 6;

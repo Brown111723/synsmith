@@ -635,8 +635,11 @@ public:
         else
         {
             dial (L::pPos, "Position", "Where in the wave a note starts"); dial (L::pBendW, "Bend", "Leans the wave one way or the other"); dial (L::pFold, "Fold", "Folds the peaks back on themselves"); dial (L::pHarm, "Harmonics", "Climbs the harmonic series");
-            dial (L::pUni, "Unison"); dial (L::pDet, "Detune"); dial (L::pSpread, "Spread"); dial (L::pNoise, "Noise");
+            dial (L::pNoise, "Noise");
         }
+        // what makes it bigger, the same for all three kinds
+        dial (L::pUni, "Unison", "More of the same note, each a little out of tune and to one side"); dial (L::pDet, "Detune", "How far out of tune they are"); dial (L::pSpread, "Spread", "How far to the sides they sit"); dial (L::pOctDown, "Octave -", "Weight: the same note an octave below, in the middle"); dial (L::pOctUp, "Octave +", "The same note an octave above");
+        ofTimbre = dials.size();
         dial (L::pVLevel, "Level"); dial (L::pPan, "Pan"); dial (L::pWidth, "Width"); dial (L::pAVel, "Velocity", "How much playing harder matters");
         dial (L::pPunch, "Punch", "The first moments lean forward"); dial (L::pCurve, "Curve", "The attack's shape: quick to start, or slow"); dial (L::pVGlide, "Glide", "How long it takes to slide from one note to the next"); dial (L::pDrift, "Analog", "Like an old circuit: every voice its own tuning, filter and timing, wandering, and a little thicker");
         dial (L::pFCut, "Cutoff"); dial (L::pFRes, "Resonance"); dial (L::pFEnv, "Envelope", "How far the envelope opens (or closes) the filter"); dial (L::pFKey, "Key follow", "The filter follows the keyboard");
@@ -712,7 +715,7 @@ public:
         {
             const auto c = column (i);
             juce::Rectangle<int> pic (c.getX() + (c.getWidth() - 402) / 2, 50, 402, 274);
-            if (i == 0) { waves.setBounds (pic); object.setBounds (pic); tape.setBounds (pic); } else if (i == 1) loud.setBounds (pic); else filter.setBounds (pic);
+            if (i == 0) { waves.setBounds (pic); object.setBounds (pic.withHeight (212)); tape.setBounds (pic.withHeight (212)); } else if (i == 1) loud.setBounds (pic); else filter.setBounds (pic);
             if (tools.size() < 4) continue;
             int r = put (*tools[i], c.getRight() - 10, 9, 58, 32);
             if (i == 0) { r = put (source, r, 9, juce::jmin (102, source.wants()), 32); put (kindSwitch, r, 9, kindSwitch.wants (17), 32); }
@@ -721,13 +724,19 @@ public:
             // the cells under the picture, then two rows of knobs
             const int x0 = c.getX() + 12, w = c.getWidth() - 24;
             // (the dirt has a picture in place of a knob, beside Drive)
-            for (int k = 0; k < (i == 2 ? 7 : 8) && i * 8 + k < dials.size(); ++k) { const int at = i == 2 && k > 4 ? k + 1 : k; dials[i * 8 + k]->setBounds (x0 + (at % 4) * w / 4, 380 + (at / 4) * 88, w / 4, 84); }
+            if (i == 0) for (int k = 0; k < ofTimbre && k < dials.size(); ++k)
+            {
+                // a wave: five and five. An object or a recording: four, four, and the five that make it bigger
+                const bool last = k >= ofTimbre - 5; const int many = last || ofTimbre == 10 ? 5 : 4, at = last ? k - (ofTimbre - 5) : k % many, row = last ? 2 : k / many;
+                const int y = ofTimbre == 10 ? (last ? 468 : 380) : 310 + row * 82; dials[k]->setBounds (x0 + at * w / many, y, w / many, ofTimbre == 10 ? 84 : 80);
+            }
+            else for (int k = 0; k < (i == 2 ? 7 : 8) && ofTimbre + (i - 1) * 8 + k < dials.size(); ++k) { const int at = i == 2 && k > 4 ? k + 1 : k; dials[ofTimbre + (i - 1) * 8 + k]->setBounds (x0 + (at % 4) * w / 4, 380 + (at / 4) * 88, w / 4, 84); }
             if (i == 2) dirt.setBounds (x0 + w / 4 + 2, 470, w / 4 - 4, 74);
             const int cw = (w - 18) / 4;
             if (i > 0) for (int k = 0; k < 4 && (i - 1) * 4 + k < cells.size(); ++k) cells[(i - 1) * 4 + k]->setBounds (x0 + k * (cw + 6), 334, cw, 34);
             else
             {
-                strike.even = false; strike.setBounds (x0, 334, w, 34); plays.even = true; plays.setBounds (x0, 334, w, 34);
+                strike.even = false; strike.setBounds (x0, 270, w, 34); plays.even = true; plays.setBounds (x0, 270, w, 34);
                 if (cells.size() > 9) { cells[8]->setBounds (x0, 334, cw + 24, 34); cells[9]->setBounds (x0 + cw + 30, 334, cw + 24, 34); then.setBounds (x0 + 2 * cw + 60, 334, w - 2 * cw - 60, 34); }
             }
         }
@@ -741,7 +750,7 @@ public:
         for (int k = 0; k < lanes.size(); ++k) lanes[k]->setBounds (m.getX() + split + 14 + k * (lw + 8), m.getY() + 47, lw, 88);
         const int right = m.getRight() - 14;
         by.setBounds (right - 134, m.getY() + 51, 90, 34);
-        if (dials.size() > 23) dials[23]->setBounds (right - 42, m.getY() + 42, 48, 58);
+        if (dials.size() > ofTimbre + 15) dials[ofTimbre + 15]->setBounds (right - 42, m.getY() + 42, 48, 58);
         play.setBounds (right - 90, m.getY() + 98, 90, 32);
     }
 
@@ -751,7 +760,7 @@ private:
     Choose kindSwitch { { "Wave", "Model", "Sample" }, wave }, plays { { "Whole", "Loop", "Stretch", "Grains", "Slices" }, taped }, view { { "Time", "Spectrum" }, wave }, strike { rig::ModelVoice::exciterNames(), model };
     Press source { "", true }, ampShape { "Shape", true }, filterShape { "Shape", true }, type { "", true }, then, open { "Open" }, flip { "Rhythm" }, by { "", true }, play { "", true };
     juce::OwnedArray<Dial> dials; juce::OwnedArray<Cell> cells; juce::OwnedArray<Tools> tools; juce::OwnedArray<Lane> lanes;
-    int ticks = 0; bool was = false;
+    int ticks = 0, ofTimbre = 13; bool was = false;
     std::unique_ptr<juce::FileChooser> chooser; std::unique_ptr<DrawPad> pad;
     Portrait portrait;
 

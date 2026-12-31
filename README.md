@@ -71,9 +71,11 @@ only now and then.
 - **Browse** - 399 sounds, and **Init**: one plain saw to start from, by kind and by tag. The dice can follow what you've filtered
 - **Master** - everything that belongs to the whole sound: a pad that blends the layers, by hand or along a path you
   draw; eight macros that lean it without moving any knob; a filter with its own envelope and key tracking; a rhythm for
-  the layers to follow; dirt; tape (warble, flutter, age, dropouts, stop); glue; and how every layer is played (glide,
-  mono, analog, tune); and a mixer for the four layers. Each part has its own light
-- **Sound** - the selected layer
+  the layers to follow; dirt; tape (warble, flutter, age, dropouts, stop); glue; how every layer is played (glide,
+  mono, analog, tune); **Thicker** (unison and octaves for every layer at once); **Wide** (Dimension, width, mono below); and a
+  mixer for the four layers with Synsmith's own volume at its right, which stays put when the sound changes. Each part has its own light
+- **Sound** - the selected layer. Waves, objects and your samples alike have unison (up to eight voices, detune, spread) and an octave
+  below and above for weight
 - **Modulation** - three paths you draw (up to ten minutes long), chaos, three LFOs, steps, three envelopes, and what
   your hands do. Drag one over a page's tab and onto any knob there
 - **Effects** - every layer's own chain and the master's side by side. Click an effect to open it below; drag them about,

@@ -99,7 +99,7 @@ static const char* sectionOf (const juce::String& id)
 {
     static const std::map<juce::String, const char*> m { { "dirt", "dirton" }, { "drive", "dirton" }, { "tone", "dirton" }, { "dirtmix", "dirton" }, { "ftype", "filteron" }, { "cutoff", "filteron" }, { "res", "filteron" }, { "fenv", "filteron" },
         { "warble", "tapeon" }, { "flutter", "tapeon" }, { "age", "tapeon" }, { "hiss", "tapeon" }, { "drops", "tapeon" }, { "squeeze", "glueon" }, { "weight", "glueon" }, { "mono", "glueon" }, { "width", "glueon" },
-        { "vmode", "playon" }, { "glide", "playon" }, { "analog", "playon" }, { "tune", "playon" } };
+        { "vmode", "playon" }, { "glide", "playon" }, { "analog", "playon" }, { "tune", "playon" }, { "unison", "thickon" }, { "detune", "thickon" }, { "octdown", "thickon" }, { "octup", "thickon" }, { "dimension", "wideon" }, { "dimsize", "wideon" } };
     const auto it = m.find (id); return it == m.end() ? nullptr : it->second;
 }
 
@@ -169,6 +169,8 @@ std::unique_ptr<rig::Chain> build (rig::Engine& e, int index, juce::StringArray*
             if (id == "fenvelope") { for (auto& x : envelopes (true)) if (! x.mine && x.name.equalsIgnoreCase (v)) { m.set (rig::MasterBlock::pEAtk, x.a); m.set (rig::MasterBlock::pEDec, x.d); m.set (rig::MasterBlock::pESus, x.s); m.set (rig::MasterBlock::pERel, x.r); m.set (rig::MasterBlock::pFEnv, x.amount); } continue; }
             if (! rhythmWord (m, rig::MasterBlock::pRhythm, id, v, problems, juce::String (p.name) + " > master")) kit::set (m, id, v, problems, juce::String (p.name) + " > master");
         }
+        // (width and mono below were written as part of the glue)
+        if (m.getBase (rig::MasterBlock::pGlueOn) > 0.5f) m.set (rig::MasterBlock::pWideOn, 1);
         c->nodes.push_back (std::move (node));
     }
     kit::effects (*c, e, p.fx, problems, p.name);

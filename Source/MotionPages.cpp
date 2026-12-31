@@ -141,8 +141,8 @@ public:
 class Part : public juce::Component
 {
 public:
-    enum Kind { Dirt, Tape, Glue, Playing };
-    Part (SynsmithEditor& e, Kind k) : ed (e), kind (k), tools (e, k == Dirt ? "mdirt" : k == Tape ? "mtape" : k == Glue ? "mglue" : "mplay"), light (e, k == Dirt ? "Dirt on the whole sound" : k == Tape ? "The whole sound through a worn tape machine" : k == Glue ? "Squeezes the layers into one thing" : "On: these hold for every layer"), dirt (e)
+    enum Kind { Dirt, Tape, Glue, Playing, Thick, Wide };
+    Part (SynsmithEditor& e, Kind k) : ed (e), kind (k), tools (e, k == Dirt ? "mdirt" : k == Tape ? "mtape" : k == Glue ? "mglue" : k == Thick ? "mthick" : k == Wide ? "mwide" : "mplay"), light (e, k == Dirt ? "Dirt on the whole sound" : k == Tape ? "The whole sound through a worn tape machine" : k == Glue ? "Squeezes the layers into one thing" : k == Thick ? "Bigger: more of every layer, and its octaves" : k == Wide ? "How wide the whole sound is" : "On: these hold for every layer"), dirt (e)
     {
         addAndMakeVisible (tools); addAndMakeVisible (light);
         light.onChange = [this] { colours(); };
@@ -151,15 +151,17 @@ public:
         if (kind == Playing) { addAndMakeVisible (voices); voices.get = [this] { auto* m = section(); return m == nullptr ? 0 : m->getChoice (S::pVMode); }; voices.set = [this] (int i) { if (auto* m = section()) { ed.engine().checkpoint(); m->set (S::pVMode, (float) i); m->set (S::pPlayOn, 1); m->touched(); ed.changed(); colours(); } }; voices.setTooltip ("As each layer says, or every layer the same"); }
     }
     S* section() { return layers::read (ed.engine()).section; }
-    int onParam() const { return kind == Dirt ? S::pDirtOn : kind == Tape ? S::pTapeOn : kind == Glue ? S::pGlueOn : S::pPlayOn; }
+    int onParam() const { return kind == Dirt ? S::pDirtOn : kind == Tape ? S::pTapeOn : kind == Glue ? S::pGlueOn : kind == Thick ? S::pThickOn : kind == Wide ? S::pWideOn : S::pPlayOn; }
     void build()
     {
         dials.clear(); auto* m = section(); if (m == nullptr) { light.knob = {}; dirt.type = dirt.drive = {}; return; }
         light.knob = { m, onParam() };
         auto dial = [&] (int p, const char* n, const char* tip) { auto* d = dials.add (new Dial (ed, { m, p }, n, wave, 40.0f)); d->tip = tip; d->onChange = [this] { if (light.knob.ok() && ! light.on()) light.knob.set (1); colours(); }; addAndMakeVisible (d); };
         if (kind == Dirt) { dirt.set ({ m, S::pDirtType }, { m, S::pDrive }, wave); dial (S::pDrive, "Drive", ""); dial (S::pTone, "Tone", "Down: darker"); dial (S::pDirtMix, "Mix", ""); dial (S::pDirtOut, "Level", ""); }
-        if (kind == Tape) { dial (S::pWarble, "Warble", "Slow, uneven speed"); dial (S::pFlutter, "Flutter", "Fast, uneven speed"); dial (S::pAge, "Age", "Duller, thinner, more pushed"); dial (S::pHiss, "Hiss", "Only while something plays"); dial (S::pDrops, "Dropouts", "Where the tape has lost its coat"); }
-        if (kind == Glue) { dial (S::pSqueeze, "Squeeze", ""); dial (S::pWeight, "Weight", "Thickens the bottom"); dial (S::pMono, "Mono", "Everything below this sits in the middle"); dial (S::pWidth, "Width", ""); dial (S::pOut, "Level", ""); }
+        if (kind == Tape) { dial (S::pWarble, "Warble", "Slow, uneven speed"); dial (S::pFlutter, "Flutter", "Fast, uneven speed"); dial (S::pAge, "Age", "Duller, thinner, more pushed"); dial (S::pHiss, "Hiss", "Only while something plays"); dial (S::pDrops, "Drops", "Dropouts: where the tape has lost its coat"); }
+        if (kind == Glue) { dial (S::pSqueeze, "Squeeze", ""); dial (S::pWeight, "Weight", "Thickens the bottom"); dial (S::pOut, "Level", ""); }
+        if (kind == Thick) { dial (S::pUnison, "Unison", "Every layer has at least this many voices to a note"); dial (S::pDetune, "Detune", "How far out of tune they are"); dial (S::pOctDown, "Octave -", "Weight: every layer an octave below too, in the middle"); dial (S::pOctUp, "Octave +", "Every layer an octave above too"); }
+        if (kind == Wide) { dial (S::pDim, "Dimension", "Wide and thick with no reverb: played in mono, the sound is as it was"); dial (S::pDimSize, "Size", "How big Dimension is"); dial (S::pWidth, "Width", "100% is as it is, 200% as wide as it goes"); dial (S::pMono, "Mono", "Everything below this sits in the middle"); }
         if (kind == Playing) { dial (S::pGlide, "Glide", "At nothing, each layer keeps its own"); dial (S::pAnalog, "Analog", "Added to every layer: voices drift apart in tuning, filter and timing"); dial (S::pTune, "Tune", "The whole sound, in semitones. Hold Shift for hundredths"); }
         colours(); resized();
     }
@@ -169,15 +171,29 @@ public:
     juce::Rectangle<int> strip() const { return { 12, 42, getWidth() - 24, 30 }; }
     void paint (juce::Graphics& g) override
     {
-        static const char* names[] { "Dirt", "Tape", "Glue", "Playing" };
+        static const char* names[] { "Dirt", "Tape", "Glue", "Playing", "Thicker", "Wide" };
         card (g, getLocalBounds().toFloat()); label (g, names[kind], { 36, 9, 80, 28 }, 14, true, col::bright);
-        auto* m = section(); if (m == nullptr || (kind != Tape && kind != Glue)) return;
+        auto* m = section(); if (m == nullptr || kind == Dirt || kind == Playing) return;
         const auto r = strip().toFloat(); card (g, r, 6, well); const auto c = light.on() ? wave : soft.withAlpha (0.45f); const auto q = r.reduced (8, 5);
         if (kind == Tape)
         {
             const float w = m->getBase (S::pWarble) * 0.01f, f = m->getBase (S::pFlutter) * 0.01f; const double t = light.on() && ! stop.on ? juce::Time::getMillisecondCounterHiRes() * 0.001 : 0; juce::Path p;
             for (int i = 0; i <= 120; ++i) { const double u = t - (120 - i) * 0.02; const float y = q.getCentreY() - q.getHeight() * 0.5f * juce::jlimit (-1.0f, 1.0f, w * (float) (std::sin (u * 3.4) * 0.6 + std::sin (u * 1.27) * 0.4) + f * 0.3f * (float) std::sin (u * 46)); const float px = q.getX() + q.getWidth() * (float) i / 120; if (i == 0) p.startNewSubPath (px, y); else p.lineTo (px, y); }
             g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved));
+        }
+        else if (kind == Thick)
+        {
+            // the voices of a note, with the octaves under and over them
+            const int u = juce::roundToInt (m->getBase (S::pUnison)); const float d = 0.25f + 0.75f * m->getBase (S::pDetune) * 0.01f, dn = m->getBase (S::pOctDown) * 0.01f, up = m->getBase (S::pOctUp) * 0.01f;
+            auto line = [&] (float y, float a) { g.setColour (c.withMultipliedAlpha (a)); g.fillRoundedRectangle (q.getX(), y - 0.75f, q.getWidth(), 1.5f, 0.75f); };
+            for (int k = 0; k < u; ++k) line (q.getCentreY() + (u < 2 ? 0.0f : ((float) k / (float) (u - 1) - 0.5f) * 9.0f * d), 0.9f);
+            if (dn > 0.01f) { g.setColour (c.withMultipliedAlpha (0.25f + 0.7f * dn)); g.fillRoundedRectangle (q.getX(), q.getBottom() - 3, q.getWidth(), 3, 1.5f); } if (up > 0.01f) line (q.getY(), 0.2f + 0.7f * up);
+        }
+        else if (kind == Wide)
+        {
+            const float w = juce::jlimit (0.0f, 1.0f, m->getBase (S::pWidth) * 0.005f), dim = m->getBase (S::pDim) * 0.01f, x = q.getCentreX(), half = q.getWidth() * 0.5f;
+            g.setColour (track); g.fillRoundedRectangle (q.withSizeKeepingCentre (q.getWidth(), 6), 3); g.setColour (c.withMultipliedAlpha (0.3f + 0.3f * dim)); const float full = juce::jlimit (0.03f, 1.0f, w + 0.5f * dim * (1.0f - w)); g.fillRoundedRectangle (x - half * full, q.getCentreY() - 7, 2 * half * full, 14, 4);
+            g.setColour (c); g.fillRoundedRectangle (x - half * juce::jmax (0.03f, w), q.getCentreY() - 3, 2 * half * juce::jmax (0.03f, w), 6, 3);
         }
         else
         {
@@ -194,20 +210,26 @@ private:
     SynsmithEditor& ed; Kind kind; Tools tools; Light light; DirtTile dirt; Press stop { "Stop" }; Choose voices { { "Own", "Poly", "Mono", "Legato" }, wave }; juce::OwnedArray<Dial> dials;
 };
 
-/** The four layers side by side: level (with what each is putting out), pan, mute and solo. */
+/** The four layers side by side: level (with what each is putting out), pan, mute and solo. At their right, the volume of
+    the whole Synsmith: yours, so it stays where it is whatever sound you choose or roll. */
 class Mixer : public juce::Component, public juce::TooltipClient
 {
 public:
     explicit Mixer (SynsmithEditor& e) : ed (e) {}
     void build() { pans.clear(); for (int i = 0; i < ed.layerCount(); ++i) { auto* b = ed.layer (i); auto* d = pans.add (new Dial (ed, { b, L::pPan }, "Pan", of (b), 32.0f, false)); addAndMakeVisible (d); } resized(); }
     void forget() { pans.clear(); }
-    float w() const { return (float) getWidth() / 4.0f; }
+    static constexpr int out = 54;
+    float w() const { return (float) (getWidth() - out) / 4.0f; }
+    juce::Rectangle<float> master() const { return { (float) getWidth() - 36, 24, 18, (float) getHeight() - 44 }; }
+    std::atomic<float>& volume() { return ed.engine().outputGainDb; }
+    static float place (float db) { return db <= -47.9f ? 0.0f : std::pow (juce::jlimit (0.0f, 1.0f, (db + 48.0f) / 54.0f), 1.9f); }
+    static float dbAt (float p) { return p <= 0.001f ? -48.0f : -48.0f + 54.0f * std::pow (juce::jlimit (0.0f, 1.0f, p), 1.0f / 1.9f); }
     juce::Rectangle<float> fader (int i) const { return { w() * (float) i + 12, 24, 18, (float) getHeight() - 44 }; }
-    juce::Rectangle<float> button (int i, bool solo) const { return { w() * (float) i + (solo ? 63.0f : 39.0f), (float) getHeight() - 42, 21, 21 }; }
-    void resized() override { for (int i = 0; i < pans.size(); ++i) pans[i]->setBounds (juce::roundToInt (w() * (float) i) + 34, 22, 54, 52); }
+    juce::Rectangle<float> button (int i, bool solo) const { return { w() * (float) i + (solo ? 57.0f : 36.0f), (float) getHeight() - 41, 19, 19 }; }
+    void resized() override { for (int i = 0; i < pans.size(); ++i) pans[i]->setBounds (juce::roundToInt (w() * (float) i) + 32, 22, 46, 52); }
     void paint (juce::Graphics& g) override
     {
-        const auto v = layers::read (ed.engine());
+        paintMaster (g); const auto v = layers::read (ed.engine());
         for (int i = 0; i < 4; ++i)
         {
             const float x = w() * (float) i; if (i > 0) { g.setColour (col::line2); g.fillRect (x, 6.0f, 1.0f, (float) getHeight() - 12); }
@@ -224,23 +246,38 @@ public:
             for (bool s : { false, true }) { const auto q = button (i, s); const bool lit = s ? solo : mute; card (g, q, 5, lit ? (s ? col::warn : juce::Colour (0xffE06C6C)) : chip); label (g, s ? "S" : "M", q, 11, true, lit ? juce::Colour (0xff14161A) : soft, juce::Justification::centred); }
         }
     }
+    void paintMaster (juce::Graphics& g)
+    {
+        const auto f = master(); const float x = (float) (getWidth() - out); g.setColour (chip); g.fillRoundedRectangle (x + 3, 0, (float) out - 3, (float) getHeight(), 7);
+        label (g, "Out", { x + 3, 2, (float) out - 3, 18 }, 11, true, col::bright, juce::Justification::centred);
+        const float db = volume().load(), y = f.getBottom() - f.getHeight() * place (db), sounds = meterOf (juce::jmax (ed.engine().outMeter.peakL.load(), ed.engine().outMeter.peakR.load())); held[4] = juce::jmax (sounds, held[4] - 0.012f);
+        g.setColour (well); g.fillRoundedRectangle (f, 5); g.setColour (plain.withAlpha (0.25f)); g.fillRoundedRectangle (f.withTop (y), 5);
+        if (sounds > 0.01f) { g.setColour (col::accent); g.fillRoundedRectangle (f.withTop (f.getBottom() - f.getHeight() * sounds).reduced (4, 0), 3); }
+        if (held[4] > 0.02f) { g.setColour (juce::Colours::white); g.fillRect (f.getX() + 4, f.getBottom() - f.getHeight() * held[4], f.getWidth() - 8, 1.5f); }
+        g.setColour (col::bright); g.fillRoundedRectangle (f.getX() - 4, juce::jlimit (f.getY(), f.getBottom() - 6, y - 3), f.getWidth() + 8, 6, 3);
+        g.setColour (soft); g.setFont (Fonts::mono (10)); g.drawText (db <= -47.9f ? juce::String ("Off") : (db > 0.05f ? "+" : "") + juce::String (db, 1), juce::Rectangle<float> (x + 3, (float) getHeight() - 17, (float) out - 3, 14), juce::Justification::centred, false);
+    }
     void mouseDown (const juce::MouseEvent& e) override
     {
+        if (e.position.x >= (float) (getWidth() - out)) { drag = -1; if (master().expanded (8, 5).contains (e.position)) { ed.engine().checkpoint(); drag = 4; last = e.position.y; if (! e.mods.isShiftDown()) mouseDrag (e); } return; }
         const int i = (int) (e.position.x / w()); drag = -1; auto v = layers::read (ed.engine()); if (! juce::isPositiveAndBelow (i, (int) v.layers.size())) return; auto& ly = v.layers[(size_t) i];
         if (button (i, false).contains (e.position)) { ed.engine().checkpoint(); layers::setMuted (ly, ! layers::muted (ly)); ed.changed(); repaint(); return; }
         if (button (i, true).contains (e.position)) { ed.engine().checkpoint(); const bool on = ! layers::soloed (ly); if (! e.mods.isShiftDown() && ! e.mods.isCommandDown()) for (auto& l : v.layers) layers::setSoloed (l, false); layers::setSoloed (ly, on); ed.changed(); repaint(); return; }
         if (fader (i).expanded (6, 4).contains (e.position)) { ed.engine().checkpoint(); drag = i; last = e.position.y; if (! e.mods.isShiftDown()) mouseDrag (e); }
         else if (e.position.y < 20) ed.selectLayer (i);
     }
-    void mouseDrag (const juce::MouseEvent& e) override { if (drag < 0 || drag >= ed.layerCount()) return; const Knob k { ed.layer (drag), L::pVLevel }; const auto f = fader (drag); k.setP (e.mods.isShiftDown() ? k.p() - (e.position.y - last) / f.getHeight() * 0.15f : (f.getBottom() - e.position.y) / f.getHeight()); last = e.position.y; ed.changed(); repaint(); }
-    void mouseDoubleClick (const juce::MouseEvent& e) override { const int i = (int) (e.position.x / w()); if (i < ed.layerCount() && fader (i).expanded (6, 4).contains (e.position)) { const Knob k { ed.layer (i), L::pVLevel }; k.set (0.0f); ed.changed(); repaint(); } }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (drag == 4) { const auto f = master(); const float p = e.mods.isShiftDown() ? place (volume().load()) - (e.position.y - last) / f.getHeight() * 0.15f : (f.getBottom() - e.position.y) / f.getHeight(); volume() = dbAt (juce::jlimit (0.0f, 1.0f, p)); last = e.position.y; ed.changed(); repaint(); return; }
+        if (drag < 0 || drag >= ed.layerCount()) return; const Knob k { ed.layer (drag), L::pVLevel }; const auto f = fader (drag); k.setP (e.mods.isShiftDown() ? k.p() - (e.position.y - last) / f.getHeight() * 0.15f : (f.getBottom() - e.position.y) / f.getHeight()); last = e.position.y; ed.changed(); repaint(); }
+    void mouseDoubleClick (const juce::MouseEvent& e) override { if (master().expanded (8, 5).contains (e.position)) { volume() = 0.0f; ed.changed(); repaint(); return; } const int i = (int) (e.position.x / w()); if (i < ed.layerCount() && fader (i).expanded (6, 4).contains (e.position)) { const Knob k { ed.layer (i), L::pVLevel }; k.set (0.0f); ed.changed(); repaint(); } }
     juce::String getTooltip() override
     {
-        const auto p = getMouseXYRelative().toFloat(); const int i = (int) (p.x / w()); if (i >= ed.layerCount()) return {};
+        const auto p = getMouseXYRelative().toFloat(); if (p.x >= (float) (getWidth() - out)) return "Synsmith's volume. It stays as you set it when you change or roll the sound. Shift for fine, double-click for 0 dB"; const int i = (int) (p.x / w()); if (i >= ed.layerCount()) return {};
         return button (i, false).contains (p) ? "Mute" : button (i, true).contains (p) ? "Solo: hear it alone. Shift-click to solo more than one" : fader (i).expanded (6, 4).contains (p) ? "Level. Shift for fine, double-click for 0 dB" : p.y < 20 ? "Click to work on this layer" : "";
     }
 private:
-    SynsmithEditor& ed; juce::OwnedArray<Dial> pans; std::array<float, 4> held {}; int drag = -1; float last = 0;
+    SynsmithEditor& ed; juce::OwnedArray<Dial> pans; std::array<float, 5> held {}; int drag = -1; float last = 0;
 };
 
 /** Everything that belongs to the whole sound, on one page. */
@@ -248,7 +285,7 @@ class PlayPage : public Page
 {
 public:
     explicit PlayPage (SynsmithEditor& e) : Page (e), pad (e), mixer (e), across (e, P::pX, "Left, right"), up (e, P::pY, "Up, down"), blend (e, "blend"), macros (e, "macros"), filterTools (e, "mfilter"), filterLight (e, "A filter on the whole sound, with its own envelope"), filter (e), rhythm (e, true),
-        parts { std::make_unique<Part> (e, Part::Dirt), std::make_unique<Part> (e, Part::Tape), std::make_unique<Part> (e, Part::Glue), std::make_unique<Part> (e, Part::Playing) }
+        parts { std::make_unique<Part> (e, Part::Dirt), std::make_unique<Part> (e, Part::Tape), std::make_unique<Part> (e, Part::Glue), std::make_unique<Part> (e, Part::Playing), std::make_unique<Part> (e, Part::Thick), std::make_unique<Part> (e, Part::Wide) }
     {
         auto& p = ed.engine().mods.play;
         follow.get = [&p] { return p.getChoice (P::pFollow); };
@@ -286,7 +323,7 @@ public:
     void tick() override
     {
         pad.repaint(); mixer.repaint(); draw.on = pad.drawing; filter.repaint();
-        if (++t % 2 == 0) { rhythm.tick(); parts[1]->repaint(); parts[2]->repaint(); }
+        if (++t % 2 == 0) { rhythm.tick(); for (auto& q : parts) q->repaint(); }
         if (t % 4 == 0) { across.words(); up.words(); across.repaint(); up.repaint(); follow.repaint(); draw.repaint(); if (time != nullptr) time->repaint(); for (auto* d : dials) d->repaint(); for (auto* c : cells) c->repaint(); shades(); for (auto& q : parts) q->tick(); }
     }
     juce::Rectangle<int> blendR() const { return { 14, 0, 372, 372 }; }
@@ -295,7 +332,7 @@ public:
     juce::Rectangle<int> filterR() const { return { 778, 0, 488, 372 }; }
     void paint (juce::Graphics& g) override
     {
-        for (auto& r : { blendR(), macroR(), mixerR(), filterR(), juce::Rectangle<int> (14, 382, 754, 332) }) card (g, r.toFloat());
+        for (auto& r : { blendR(), macroR(), mixerR(), filterR(), juce::Rectangle<int> (14, 382, 560, 332) }) card (g, r.toFloat());
         label (g, "Blend", { 28, 11, 60, 32 }, 14, true, col::bright); label (g, "Macros", { 410, 11, 100, 32 }, 14, true, col::bright); label (g, "Filter", { 816, 11, 80, 32 }, 14, true, col::bright);
     }
     void resized() override
@@ -308,8 +345,8 @@ public:
         filter.setBounds (792, 52, 460, 184);
         for (int i = 0; i < cells.size(); ++i) cells[i]->setBounds (792 + i * 116, 244, 112, 30);
         for (int i = 0; i < filterDials.size(); ++i) filterDials[i]->setBounds (792 + i * 116, 284, 112, 84);
-        rhythm.setBounds (14, 382, 754, 332);
-        for (int i = 0; i < 4; ++i) parts[i]->setBounds (778 + (i % 2) * 249, 382 + (i / 2) * 171, 239, 161);
+        rhythm.setBounds (14, 382, 560, 332);
+        for (int i = 0; i < 6; ++i) parts[i]->setBounds (584 + (i % 3) * 231, 382 + (i / 3) * 171, 220, 161);
     }
 private:
     void envelopeShelf()
@@ -321,7 +358,7 @@ private:
         k.tryOn = put; k.keep = [this, put] (int i) { put (i); shades(); }; k.draw = [all] (juce::Graphics& g, juce::Rectangle<float> r, int i, juce::Colour c) { drawEnvelope (g, r, (*all)[(size_t) i], true, c); };
         ed.openShelf (std::make_unique<Shelf> (ed, std::move (k)), shelfAt (470, 780));
     }
-    Pad pad; Mixer mixer; Axis across, up; Tools blend, macros, filterTools; Light filterLight; MasterFilter filter; RhythmPanel rhythm; std::unique_ptr<Part> parts[4]; Choose follow { { "Hand", "Path" }, juce::Colour (0xffc79bf2) }; Press draw { "Draw" }, type { "", true }, shape { "Shape", true };
+    Pad pad; Mixer mixer; Axis across, up; Tools blend, macros, filterTools; Light filterLight; MasterFilter filter; RhythmPanel rhythm; std::unique_ptr<Part> parts[6]; Choose follow { { "Hand", "Path" }, juce::Colour (0xffc79bf2) }; Press draw { "Draw" }, type { "", true }, shape { "Shape", true };
     std::unique_ptr<Cell> time; juce::OwnedArray<Dial> dials, filterDials; juce::OwnedArray<Cell> cells; int t = 0;
 };
 

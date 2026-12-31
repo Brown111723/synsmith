@@ -6,7 +6,7 @@
 namespace ts
 {
 /** Synsmith's dice, away from its window (so the app and the tests roll the same way). Keys:
-      "timbre:<layer>" "amp:<layer>" "freq:<layer>" "rhythm:<layer>" "moves:<layer>" (what moves in it), "layer:<layer>" (all of those), "mdirt" "mfilter" "mtape" "mglue" "mplay" "mrhythm" (the master section),
+      "timbre:<layer>" "amp:<layer>" "freq:<layer>" "rhythm:<layer>" "moves:<layer>" (what moves in it), "layer:<layer>" (all of those), "mdirt" "mfilter" "mtape" "mglue" "mplay" "mthick" "mwide" "mrhythm" (the master section),
       "mod:<source>" (a movement's shape), "moves" (every movement and what it moves), "blend" (the pad's path), "macros",
       "route:<block>:<knob>" (how far one is pushed), "fxchain" (master) "fxchain:<layer>" "fx:<id>".
     A locked key is left alone, by itself and as part of anything bigger. A rolled layer comes back as loud
@@ -26,6 +26,8 @@ std::unique_ptr<rig::judge::Contest> contest (SynsmithProcessor&, float amount, 
 void put (SynsmithProcessor&, const rig::judge::Entry&);
 /** What there is to hear in the sound as it is, what it is for, and the keys it is tried with. */
 rig::judge::Traits hear (SynsmithProcessor&);
+/** Points off for more dirt, or more chopping and scattering, than was asked for. */
+float roughness (SynsmithProcessor&);
 rig::judge::Job jobOf (const SynsmithProcessor&);
 std::vector<int> keysFor (const SynsmithProcessor&);
 /** The sounds the dice breed from: the browser's filter's, or all of them. */
