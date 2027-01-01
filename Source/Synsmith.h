@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"   // Rigsmith
 #include "Engine/Kin.h"
+#include "Hand.h"
 
 namespace ts
 {
@@ -21,6 +22,14 @@ public:
     void loadSound (int index);
 
     void setStateInformation (const void*, int) override;
+    void prepareToPlay (double, int) override;
+    void saveMore (juce::ValueTree&) override; void loadMore (const juce::ValueTree&) override;
+    /** Played by a guitar (Hand.h). */
+    Hand hand;
+    /** For an object of your own: a hit, caught from another track. */
+    Catcher catcher;
+    /** "Keep as a clip": what the hands played, onto the track, if the program can. */
+    static std::function<bool (SynsmithProcessor&, const std::vector<Hand::Kept>&)>& onKeepClip();
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using RigsmithProcessor::processBlock;
     /** Holds some keys for a while, so a new sound is heard (not over a song that is playing). */
@@ -32,6 +41,9 @@ public:
     /** The track's name, when the host says, and the sound it is on. */
     juce::String kinName() const override { return (getTrack().isNotEmpty() ? getTrack() : "Synsmith " + juce::String (kinId)) + ": " + soundName(); }
     juce::ValueTree kinSound() override;
+    juce::String kinGuess() const override;
+    bool kinCanBe (const juce::String& role) const override { return role == "Pad" || role == "Bass" || role == "Machine"; }
+    bool kinGrow (const juce::ValueTree& from, const juce::String& name, const juce::String& role, float amount) override;
     /** The sound's name: the shelf's, or what the dice or Match made ("New bass", "Bass from Viva Emptiness"). */
     juce::String soundName() const;
     /** What Match matches: "" nothing yet, "open:<id>", "sound:<patch>", "kept:<name>", or "self": this sound as it was when

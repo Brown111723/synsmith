@@ -285,6 +285,7 @@ void MatchButton::menu (float amount)
 {
     juce::PopupMenu m; juce::Component::SafePointer<MatchButton> s (this); const auto now = target();
     auto item = [&] (juce::PopupMenu& to, const juce::String& name, const juce::String& what) { to.addItem (name, true, what == now, [s, what, amount] { if (s != nullptr) s->go (what, amount); }); };
+    m.addItem ("Whole song: a family of sounds...", [s] { if (s != nullptr) s->ed.showFamily (true); });
     m.addSectionHeader ("Make a sound that belongs with");
     const auto o = match::others (ed.proc);
     for (auto& x : o) item (m, x.name, "open:" + juce::String (x.id));

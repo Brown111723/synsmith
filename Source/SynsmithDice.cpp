@@ -396,6 +396,7 @@ void rollTimbre (SynsmithProcessor& p, rig::LayerBlock& b, juce::Random& rng, fl
         if (d.layer != nullptr)
         {
             take (b, *d.layer, timbreKnobs, rng, 0.16f);
+            b.loadOwn (d.layer->ownRef());
             if (! d.layer->isModel()) b.loadWave (d.layer->waveRef(), err);
             else if (b.getChoice (L::pExciter) == rig::ModelVoice::Layer && b.getChoice (L::pModBy) == 0) b.set (L::pExciter, (float) rng.nextInt (4));
             return;
@@ -1018,6 +1019,7 @@ void breed (SynsmithProcessor& p, juce::Random& rng, float amount)
         {
             auto& t = relative (own, 0.25f + 0.65f * cross); juce::String err;
             take (*b, t, timbreKnobs, rng, push (amount) * 0.7f);
+            b->loadOwn (t.ownRef());
             if (! t.isModel()) b->loadWave (t.waveRef(), err);
             else if (b->getChoice (L::pExciter) == rig::ModelVoice::Layer && b->getChoice (L::pModBy) == 0) b->set (L::pExciter, (float) rng.nextInt (4));
             if (wantsTape (p, *b, rng)) rollTape (p, *b, rng); else if (rng.nextFloat() < fresh (p, amount)) rollTimbre (p, *b, rng, 1.0f);

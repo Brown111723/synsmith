@@ -184,8 +184,8 @@ public:
         }
         const auto en = rig::ModelVoice::ends (b->getChoice (L::pKind));
         const float y = picH - 28;
-        label (g, en.first, { 12, y - 9, 60, 18 }, 12, true, col::bright, juce::Justification::centredRight);
-        label (g, en.second, { picW - 82, y - 9, 74, 18 }, 12, true, col::bright);
+        const bool own = b->own() != nullptr; label (g, own ? "As it is" : en.first, { 12, y - 9, 60, 18 }, 12, true, col::bright, juce::Justification::centredRight);
+        label (g, own ? "In tune" : en.second, { picW - 82, y - 9, 74, 18 }, 12, true, col::bright);
         g.setColour (track); g.fillRoundedRectangle (84, y - 3, picW - 176, 6, 3);
         g.setColour (model); g.fillRoundedRectangle (84, y - 3, h[3].x - 84, 6, 3);
         g.setColour (col::bright); g.fillEllipse (juce::Rectangle<float> (hover == 3 || held == 3 ? 20.0f : 18.0f, hover == 3 || held == 3 ? 20.0f : 18.0f).withCentre (h[3]));
@@ -850,13 +850,15 @@ private:
     void objectShelf()
     {
         auto* b = ed.layer(); Shelf::Kind k; const auto& all = library::objects();
-        k.title = "Objects"; k.hint = "Point at one to try it on the keys you're holding, click to keep it. Then make it bigger, softer, or something else entirely.";
+        const auto mine = rig::OwnObject::kept(); k.title = "Objects"; k.hint = "Point at one to try it on the keys you're holding, click to keep it. Then make it bigger, softer, or something else entirely.";
         for (auto& o : all) k.items.push_back ({ rig::ModelVoice::kindNames()[o.kind], o.name });
+        for (auto& n : mine) k.items.push_back ({ "Yours", n, true });
+        k.actions = { { "Make your own...", [this] { ed.showObject (true); } } }; k.remove = [this, mine] (int i) { if (const int q = i - (int) library::objects().size(); q >= 0) rig::OwnObject::forget (mine[q]); juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SoundPage> (this)] { if (safe != nullptr) { safe->ed.closeShelf(); safe->objectShelf(); } }); };
         k.current = library::objectName (*b); k.colour = model; k.columns = 4; k.tileH = 104; k.putBack = putBack();
-        auto put = [this] (int i) { if (auto* q = ed.layer()) { library::applyObject (*q, library::objects()[(size_t) i].name); q->touched(); } };
+        auto put = [this, mine] (int i) { if (auto* q = ed.layer()) { const int n = (int) library::objects().size(); library::applyObject (*q, i < n ? juce::String (library::objects()[(size_t) i].name) : mine[i - n]); q->touched(); } };
         k.tryOn = put; k.keep = put; k.diceKey = "timbre:" + juce::String (ed.proc.selectedLayer);
         auto shapes = std::make_shared<std::vector<rig::ModelVoice::Settings>>();
-        for (auto& o : all) { L t; library::applyObject (t, o.name); shapes->push_back (t.modelSettings()); }
+        for (auto& o : all) { L t; library::applyObject (t, o.name); shapes->push_back (t.modelSettings()); } for (auto& n : mine) { L t; library::applyObject (t, n); shapes->push_back (t.modelSettings()); }
         k.draw = [shapes] (juce::Graphics& g, juce::Rectangle<float> r, int i, juce::Colour c) { drawObject (g, r, (*shapes)[(size_t) i], c, 0.17, 0.8f, true); };
         ed.openShelf (std::make_unique<Shelf> (ed, std::move (k)), shelfArea (0, 900));
     }

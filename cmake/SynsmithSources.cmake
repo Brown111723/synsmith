@@ -2,6 +2,7 @@
 # The parent provides JUCE and Rigsmith (its own copy, so there is one).
 set(SYNSMITH_CORE_SOURCES
     ${SYNSMITH_DIR}/Source/Synsmith.cpp
+    ${SYNSMITH_DIR}/Source/Hand.cpp
     ${SYNSMITH_DIR}/Source/SynsmithDice.cpp
     ${SYNSMITH_DIR}/Source/SynsmithMatch.cpp
     ${SYNSMITH_DIR}/Source/SynsmithLayers.cpp
@@ -13,6 +14,8 @@ set(SYNSMITH_CORE_SOURCES
 set(SYNSMITH_GUI_SOURCES
     ${SYNSMITH_DIR}/Source/SynsmithEditor.cpp
     ${SYNSMITH_DIR}/Source/Ui.cpp
+    ${SYNSMITH_DIR}/Source/HandPanel.cpp
+    ${SYNSMITH_DIR}/Source/ObjectPanel.cpp
     ${SYNSMITH_DIR}/Source/SoundPage.cpp
     ${SYNSMITH_DIR}/Source/MotionPages.cpp
     ${SYNSMITH_DIR}/Source/MasterParts.cpp

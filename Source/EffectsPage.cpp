@@ -1,6 +1,7 @@
 #include "SynsmithEditor.h"
 #include "UI/EffectPanel.h"
 #include "UI/Inspector.h"
+#include "UI/RangeStrip.h"
 #include "Engine/Motion.h"
 
 // The effects page: every layer's chain and the master's side by side, the one you are on open below, every effect there is.
@@ -217,6 +218,7 @@ public:
             if (const bool lk = column.owner.ed.isLocked ("fx:" + id); lk) label (g, "Locked", top, 11, false, col::warn, juce::Justification::centredRight);
             else { top.removeFromLeft (widthOf (n, 12.5f, true) + 8); if (top.getWidth() > 26) label (g, off ? "Off" : detail(), top, 11, false, soft, juce::Justification::centredRight); }
             const auto pic = r.reduced (11, 0).withTrimmedTop (27).withTrimmedBottom (8); if (pic.getHeight() < 8) return;
+            rig::drawRangeMark (g, { r.getX() + 11, r.getBottom() - 6, r.getWidth() - 22, 3 }, block.rangeOn.load(), block.rangeLo.load(), block.rangeHi.load(), block.rangePart.load(), c.withAlpha (off ? 0.4f : 0.9f));
             juce::Path p; for (int i = 0; i <= 120; ++i) { const float x = (float) i / 120.0f; const juce::Point<float> q (pic.getX() + pic.getWidth() * x, pic.getBottom() - pic.getHeight() * juce::jlimit (0.0f, 1.0f, shapeOf (block, x))); if (i == 0) p.startNewSubPath (q); else p.lineTo (q); }
             g.setColour (c.withAlpha (off ? 0.3f : 0.95f)); g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved));
         }

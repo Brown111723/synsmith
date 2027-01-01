@@ -1,4 +1,5 @@
 #include <numeric>
+#include "Engine/Hold.h"
 #include "SynsmithEditor.h"
 #include "SynsmithDice.h"
 #include "SynsmithMatch.h"
@@ -227,6 +228,18 @@ void SynsmithEditor::matchWith (const juce::String& to, float amount)
     if (! match::make (proc, s, r, amount)) juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Match", s.ok() ? "There is nothing to change here: every layer is locked, or the other sound is silent." : "That sound isn't there any more. Choose another from the arrow beside Match.");
     rebuild();
 }
+void SynsmithEditor::closePanels()
+{
+    closeShelf(); auto shut = [] (juce::Component* c) { if (c != nullptr) { c->setVisible (false); juce::MessageManager::callAsync ([c] { delete c; }); } }; shut (familyPanel.release()); shut (handPanel.release()); shut (objectPanel.release());
+}
+void SynsmithEditor::showHand (bool on) { closePanels(); if (! on) return; handPanel = std::make_unique<ui::HandPanel> (*this); handPanel->onClose = [this] { showHand (false); }; content.addAndMakeVisible (*handPanel); handPanel->setTopLeftPosition ((W - ui::HandPanel::W) / 2, 190); handPanel->toFront (false); }
+void SynsmithEditor::showObject (bool on) { closePanels(); if (! on) return; objectPanel = std::make_unique<ui::ObjectPanel> (*this); objectPanel->onClose = [this] { showObject (false); }; content.addAndMakeVisible (*objectPanel); objectPanel->setTopLeftPosition (20, 190); objectPanel->toFront (false); }
+void SynsmithEditor::showFamily (bool on)
+{
+    closePanels(); if (! on) return;
+    familyPanel = std::make_unique<ui::FamilyPanel> (static_cast<rig::kin::Member&> (proc)); familyPanel->onClose = [this] { showFamily (false); }; familyPanel->onThisSound = [this] { showFamily (false); matcher.open(); };
+    content.addAndMakeVisible (*familyPanel); familyPanel->setTopLeftPosition (1280 - 12 - ui::FamilyPanel::W, 52); familyPanel->toFront (false);
+}
 void SynsmithEditor::keepForMatching()
 {
     auto* w = new juce::AlertWindow ("Keep this sound", "Any Synsmith can match it, in any project.", juce::MessageBoxIconType::NoIcon, this);
@@ -243,8 +256,10 @@ void SynsmithEditor::step (int d)
 }
 bool SynsmithEditor::keyPressed (const juce::KeyPress& k)
 {
+    if (familyPanel != nullptr && k.getModifiers().isCommandDown()) return false;    // (a family is the song's to take back)
     if (k == juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0)) { engine().undo(); return true; }
     if (k == juce::KeyPress ('z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0) || k == juce::KeyPress ('y', juce::ModifierKeys::commandModifier, 0)) { engine().redo(); return true; }
+    if (k == juce::KeyPress ('h', 0, 0) || k == juce::KeyPress ('H', 0, 0)) return rig::HoldBlock::pressAll (engine().getRoot()) > 0;
     return false;
 }
 

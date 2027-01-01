@@ -1,6 +1,9 @@
 #pragma once
 
 #include "Ui.h"
+#include "Family/FamilyPanel.h"
+#include "HandPanel.h"
+#include "ObjectPanel.h"
 
 namespace ts
 {
@@ -43,6 +46,12 @@ public:
     void matchWith (const juce::String& to, float amount);
     juce::String matchName (const juce::String& to) const;
     void keepForMatching();
+    /** Match for a whole song. */
+    void showFamily (bool);
+    std::unique_ptr<ui::FamilyPanel> familyPanel;
+    /** Played by a guitar; an object of your own. One of the three at a time. */
+    void showHand (bool); void showObject (bool); void closePanels();
+    std::unique_ptr<ui::HandPanel> handPanel; std::unique_ptr<ui::ObjectPanel> objectPanel;
     bool isLocked (const juce::String& key) const { return proc.locks.contains (key); }
     void toggleLock (const juce::String& key) { if (isLocked (key)) proc.locks.removeString (key); else proc.locks.add (key); repaint(); content.repaint(); }
 

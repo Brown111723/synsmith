@@ -3,12 +3,15 @@
 #include "SynsmithLayers.h"
 #include "SynsmithMatch.h"
 #include "Engine/Motion.h"
+#include "Engine/Judge.h"
+#include "SynsmithDice.h"
 
 namespace ts
 {
 SynsmithProcessor::SynsmithProcessor() : RigsmithProcessor (true)
 {
     engine.mods.notesDrive = true;
+    hand.me = static_cast<rig::kin::Member*> (this); engine.onLook = [this] { hand.look(); catcher.ear.look (hand.me); };
     rig::MotionBlock::layersAround = true;
     addParameter (sound = new juce::AudioParameterChoice (juce::ParameterID { "sound", 1 }, "Sound", sounds(), 0));
     sound->addListener (&soundListener);
@@ -34,10 +37,36 @@ void SynsmithProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuf
         bool song = false; if (auto* h = getPlayHead()) if (const auto at = h->getPosition()) song = at->getIsPlaying();
         if (! song) { for (size_t i = 0; i < 4; ++i) if ((trying[i] = tryKeys[i].load()) > 0) m.addEvent (juce::MidiMessage::noteOn (1, trying[i], (juce::uint8) 100), 1); tryLeft = (int) (trySeconds.load() * getSampleRate()); }
     }
+    const int n = b.getNumSamples(); double ppq = -1, bpm = tempo(); if (auto* h = getPlayHead()) if (const auto at = h->getPosition(); at && at->getIsPlaying()) { ppq = at->getPpqPosition().orFallback (-1.0); bpm = at->getBpm().orFallback (bpm); }
+    catcher.process (n); const bool played = hand.before (m, n, ppq, bpm); engine.handBend.store (hand.bendNow(), std::memory_order_relaxed);
     RigsmithProcessor::processBlock (b, m);
+    if (played) hand.after (b, n);
 }
+void SynsmithProcessor::prepareToPlay (double sr, int block) { RigsmithProcessor::prepareToPlay (sr, block); hand.prepare (sr, block); catcher.prepare (sr, block); }
+void SynsmithProcessor::saveMore (juce::ValueTree& v) { hand.save (v); }
+void SynsmithProcessor::loadMore (const juce::ValueTree& v) { hand.load (v); }
+std::function<bool (SynsmithProcessor&, const std::vector<Hand::Kept>&)>& SynsmithProcessor::onKeepClip() { static std::function<bool (SynsmithProcessor&, const std::vector<Hand::Kept>&)> f; return f; }
 
 juce::ValueTree SynsmithProcessor::kinSound() { return match::of (*this).state; }
+juce::String SynsmithProcessor::kinGuess() const
+{
+    auto c = filter.category; if (c.isEmpty()) if (const int i = sounds().indexOf (soundName()); i >= 0) c = library::patches()[(size_t) i].category;
+    if (c.isEmpty()) c = soundName().toLowerCase().contains ("bass") ? "Bass" : "Dark";
+    return c.startsWith ("Bass") ? "Bass" : c.startsWith ("Loops") || c.startsWith ("Rhythmic") ? "Machine" : "Pad";
+}
+bool SynsmithProcessor::kinGrow (const juce::ValueTree& from, const juce::String& name, const juce::String& role, float amount)
+{
+    // the kind that plays that part, made of the other; a few, and the best of them
+    const juce::ScopedValueSetter<Filter> kind (filter, { role == "Bass" ? "Bass and weight" : role == "Machine" ? "Rhythmic machines" : "Dark pads", {}, {}, false }); const juce::ScopedValueSetter<bool> follow (diceFollowsFilter, true);
+    rig::Engine::UndoGroup group (engine); auto& rng = juce::Random::getSystemRandom(); juce::ValueTree best; float top = -1.0e9f;
+    for (int go = 0; go < 2; ++go)
+    {
+        if (! match::make (*this, { name, from }, rng, amount)) break;
+        const float s = rig::judge::score (syndice::hear (*this), syndice::jobOf (*this)); if (s > top) { top = s; best = engine.getState (false); }
+    }
+    if (! best.isValid()) return false;
+    engine.setState (best, false); engine.presetName = (role == "Machine" ? juce::String ("Machine") : role) + " from " + rig::kin::plainName (name); engine.notifyGraphChanged(); engine.markDirty(); return true;
+}
 juce::String SynsmithProcessor::soundName() const { return engine.presetName.isNotEmpty() ? engine.presetName : sound->getCurrentChoiceName(); }
 
 SynsmithProcessor::~SynsmithProcessor()

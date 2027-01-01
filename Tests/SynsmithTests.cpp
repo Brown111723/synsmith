@@ -244,12 +244,14 @@ static void diceChecks (int rolls)
     }
 }
 
+void handTests (std::function<void (bool, const juce::String&)>);
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     const juce::StringArray args (argv + 1, argc - 1);
     const auto& all = library::patches();
 
+    if (args.contains ("--new")) { handTests (check); std::cout << good << " passed, " << bad << " failed" << std::endl; return bad ? 1 : 0; }
     if (args.contains ("--trim"))
     {
         juce::String inc ("struct Trim { const char* name; float db; };\n// from SynsmithTests --trim: each sound's loudest half second at -17 dB\nstatic const Trim libraryTrims[] = {\n");
@@ -584,6 +586,7 @@ int main (int argc, char** argv)
     wordChecks (12);
     bestChecks();
     diceChecks (8);
+    handTests (check);
     std::cout << good << " passed, " << bad << " failed" << std::endl;
     return bad == 0 ? 0 : 1;
 }

@@ -127,6 +127,7 @@ public:
     juce::String getTooltip() override;
     /** What it matches now ("" if that has to be chosen first). */
     juce::String target() const;
+    void open() { menu (0.35f); }
 
 private:
     static constexpr float arrow = 22.0f;

@@ -148,7 +148,7 @@ public:
         light.onChange = [this] { colours(); };
         if (kind == Dirt) { addAndMakeVisible (dirt); dirt.wide = true; dirt.diceKey = "mdirt"; dirt.setTooltip ("Which kind of dirt. Here it works on everything at once, so notes grind against each other"); }
         if (kind == Tape) { addAndMakeVisible (stop); stop.lit = col::warn; stop.setTooltip ("Stop the reels; click again to start them. It can be automated too"); stop.onClick = [this] { if (auto* m = section()) { ed.engine().checkpoint(); m->set (S::pTapeOn, 1); m->set (S::pStop, m->getBase (S::pStop) > 0.5f ? 0.0f : 1.0f); m->touched(); ed.changed(); colours(); } }; }
-        if (kind == Playing) { addAndMakeVisible (voices); voices.get = [this] { auto* m = section(); return m == nullptr ? 0 : m->getChoice (S::pVMode); }; voices.set = [this] (int i) { if (auto* m = section()) { ed.engine().checkpoint(); m->set (S::pVMode, (float) i); m->set (S::pPlayOn, 1); m->touched(); ed.changed(); colours(); } }; voices.setTooltip ("As each layer says, or every layer the same"); }
+        if (kind == Playing) { addAndMakeVisible (by); by.lit = juce::Colour (0xff3DDC97); by.setTooltip ("Play this Synsmith with a guitar (or a bass, or a voice) on another track"); by.onClick = [this] { ed.showHand (ed.handPanel == nullptr); }; addAndMakeVisible (voices); voices.get = [this] { auto* m = section(); return m == nullptr ? 0 : m->getChoice (S::pVMode); }; voices.set = [this] (int i) { if (auto* m = section()) { ed.engine().checkpoint(); m->set (S::pVMode, (float) i); m->set (S::pPlayOn, 1); m->touched(); ed.changed(); colours(); } }; voices.setTooltip ("As each layer says, or every layer the same"); }
     }
     S* section() { return layers::read (ed.engine()).section; }
     int onParam() const { return kind == Dirt ? S::pDirtOn : kind == Tape ? S::pTapeOn : kind == Glue ? S::pGlueOn : kind == Thick ? S::pThickOn : kind == Wide ? S::pWideOn : S::pPlayOn; }
@@ -166,7 +166,7 @@ public:
         colours(); resized();
     }
     void colours() { const auto c = light.on() ? wave : soft.withAlpha (0.45f); for (auto* d : dials) { d->colour = c; d->repaint(); } dirt.colour = voices.colour = c; if (auto* m = section()) stop.on = m->getBase (S::pStop) > 0.5f; repaint(); }
-    void tick() { colours(); light.repaint(); tools.repaint(); dirt.repaint(); stop.repaint(); voices.repaint(); }
+    void tick() { colours(); light.repaint(); tools.repaint(); dirt.repaint(); stop.repaint(); if (const bool on2 = ed.proc.hand.ear.set(); on2 != by.on) by.on = on2; by.repaint(); voices.repaint(); }
     void forget() { dials.clear(); light.knob = {}; dirt.type = dirt.drive = {}; }
     juce::Rectangle<int> strip() const { return { 12, 42, getWidth() - 24, 30 }; }
     void paint (juce::Graphics& g) override
@@ -203,11 +203,11 @@ public:
     }
     void resized() override
     {
-        light.setBounds (10, 10, 26, 26); tools.setBounds (getWidth() - 68, 9, 56, 28); stop.setBounds (getWidth() - 74 - stop.wants(), 9, stop.wants(), 28); dirt.setBounds (strip()); voices.setBounds (strip());
+        light.setBounds (10, 10, 26, 26); tools.setBounds (getWidth() - 68, 9, 56, 28); stop.setBounds (getWidth() - 74 - stop.wants(), 9, stop.wants(), 28); by.setBounds (getWidth() - 74 - by.wants(), 9, by.wants(), 28); dirt.setBounds (strip()); voices.setBounds (strip());
         const int n = juce::jmax (1, dials.size()), w = (getWidth() - 12) / n; for (int i = 0; i < dials.size(); ++i) dials[i]->setBounds (6 + i * w, 80, w, 74);
     }
 private:
-    SynsmithEditor& ed; Kind kind; Tools tools; Light light; DirtTile dirt; Press stop { "Stop" }; Choose voices { { "Own", "Poly", "Mono", "Legato" }, wave }; juce::OwnedArray<Dial> dials;
+    SynsmithEditor& ed; Kind kind; Tools tools; Light light; DirtTile dirt; Press stop { "Stop" }, by { "Guitar" }; Choose voices { { "Own", "Poly", "Mono", "Legato" }, wave }; juce::OwnedArray<Dial> dials;
 };
 
 /** The four layers side by side: level (with what each is putting out), pan, mute and solo. At their right, the volume of

@@ -78,7 +78,7 @@ only now and then.
   below and above for weight
 - **Modulation** - three paths you draw (up to ten minutes long), chaos, three LFOs, steps, three envelopes, and what
   your hands do. Drag one over a page's tab and onto any knob there
-- **Effects** - every layer's own chain and the master's side by side. Click an effect to open it below; drag them about,
+- **Effects** (each on all of the sound, a range of it, or only its hits or what rings) - every layer's own chain and the master's side by side. Click an effect to open it below; drag them about,
   from one layer to another too
 
 Every part has a **dice** (roll just that) and a **lock** (no dice touches it). Where you click the dice is how far it
@@ -93,6 +93,21 @@ Browse and press Match: a wave is cut out of the pad and played by the bass, wit
 speeds, and a plain low layer under it. It matches any other Synsmith, Kitsmith or Rigsmith open in the same program
 (in Tracksmith, by its track's name), this sound itself, any
 sound in the library, or one you kept earlier. Left to right, again, is close to distant.
+
+**Whole song** (at the top of Match's menu): a pad, a bass, a machine and drums that grow from one sound, each with its dice and its lock, from close
+family to distant cousins. In Tracksmith the tracks that are missing are added, and one Ctrl+Z takes it all back.
+
+## Your own objects
+
+Hit something real: a gate, a glass, a radiator. **Make your own** in the object browser listens to a recording of it (or catches a hit from a
+microphone on another track), finds the tones it rings with and how long each lasts, and it is an object like any other: strike it, bow
+it, blow it, scrape it or play guitar through it; bigger, longer, pulled into tune. Keep it, and it is on the shelf in every project.
+
+## Played by a guitar
+
+**Guitar**, in Playing on the Master page: choose a track, and its playing plays Synsmith. Single notes are followed, down to about a low C;
+picking harder opens the sound, a palm mute shortens and darkens it, a bend bends it, a note left to ring opens a room. Or **Just
+rhythm**: the keys you hold, or a clip's chords, struck in your rhythm. **Keep as a MIDI clip** (in Tracksmith) turns it into notes.
 
 ## Other tracks, live
 
